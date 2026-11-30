@@ -55,7 +55,7 @@ The interface is in Spanish.
 | [Node.js](https://nodejs.org) | **22.13 or newer** (the LTS version is fine). It includes `npm`. |
 | Browser | An up-to-date Chrome, Edge or Brave, with **hardware acceleration turned on** (see [below](#keeping-the-editor-fast)) |
 | A GitHub account with access to this repository | To download the code and the editor while the repository is private |
-| Disk space | About 700 MB (dependencies and both WordCraft builds) |
+| Disk space | About 550 MB (dependencies and both WordCraft builds) |
 
 You don't need Rust, Visual Studio, a database server or Google: the database is the SQLite built into Node.
 
@@ -104,7 +104,8 @@ Type all the following commands in that terminal.
 npm install
 ```
 
-It takes a minute or two and creates the `node_modules` folder.
+It takes a minute or two and creates the `node_modules` folder. Messages starting with `npm warn` are
+not errors: you can ignore them.
 
 > If PowerShell says *running scripts is disabled on this system*, see
 > [Troubleshooting](#troubleshooting).
@@ -169,8 +170,9 @@ npm run iniciar
   Chrome or Edge), with no tabs or address bar.
 - The app keeps running after you close the terminal or the browser. To stop it: `npm run detener`.
 
-The first time you open it, you set up your profile (name and photo). Then you can create folders and
-documents. Your documents are kept in the app's `data/` folder. **That folder holds your work: back it
+The app opens straight to an empty **Inicio** (home): create your first folder with **Nueva carpeta**
+(new folder) and your documents inside it. You change your name and photo in **Perfil** (profile). Your
+documents are kept in the app's `data/` folder. **That folder holds your work: back it
 up.**
 
 ### 8. (Optional, Windows) Desktop icon

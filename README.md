@@ -54,7 +54,7 @@ Google Drive.
 | [Node.js](https://nodejs.org) | **22.13 o más nuevo** (alcanza con la versión LTS). Trae `npm`. |
 | Navegador | Chrome, Edge o Brave actualizados, con la **aceleración por hardware prendida** (ver [más abajo](#para-que-el-editor-ande-bien)) |
 | Cuenta de GitHub con acceso a este repositorio | Para bajar el código y el editor mientras el repositorio sea privado |
-| Espacio | Unos 700 MB (las dependencias y los dos WordCraft) |
+| Espacio | Unos 550 MB (las dependencias y los dos WordCraft) |
 
 No hace falta Rust, Visual Studio, bases de datos ni Google: la base de datos es el SQLite que trae Node.
 
@@ -104,7 +104,8 @@ Todos los comandos que siguen se escriben en esa terminal.
 npm install
 ```
 
-Tarda uno o dos minutos y crea la carpeta `node_modules`.
+Tarda uno o dos minutos y crea la carpeta `node_modules`. Los avisos que empiezan con `npm warn` no son
+errores: se pueden ignorar.
 
 > Si PowerShell dice que *la ejecución de scripts está deshabilitada en este sistema*, mirá
 > [Problemas comunes](#problemas-comunes).
@@ -171,8 +172,9 @@ npm run iniciar
 - La app sigue funcionando aunque cierres la terminal o el navegador. Para detenerla:
   `npm run detener`.
 
-Al entrar por primera vez armás tu perfil (nombre y foto) y ya podés crear carpetas y documentos.
-Tus documentos se guardan en la carpeta `data/` de la app. **Esa carpeta es tuya: hacé copia de
+La app abre directamente en el **Inicio**, vacío: creá tu primera carpeta con **Nueva carpeta** y,
+adentro, tus documentos. Tu nombre y tu foto se cambian en **Perfil**. Tus documentos se guardan en la
+carpeta `data/` de la app. **Esa carpeta es tuya: hacé copia de
 seguridad de ella.**
 
 ### 8. (Opcional, Windows) Icono en el escritorio
