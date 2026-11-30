@@ -8,7 +8,7 @@ con portada, documentos con portada y un procesador de textos completo,
 computadora y la usás desde el navegador. Los documentos quedan en tu PC y, si querés, también en tu
 Google Drive.
 
-> Repositorio privado · © 2026 pantuflonn · Todos los derechos reservados (ver [Licencia](#licencia)).
+> © 2026 pantuflonn · Todos los derechos reservados (ver [Licencia](#licencia)).
 
 ---
 
@@ -53,7 +53,6 @@ Google Drive.
 | Sistema | Windows 10/11 (probado), macOS o Linux |
 | [Node.js](https://nodejs.org) | **22.13 o más nuevo** (alcanza con la versión LTS). Trae `npm`. |
 | Navegador | Chrome, Edge o Brave actualizados, con la **aceleración por hardware prendida** (ver [más abajo](#para-que-el-editor-ande-bien)) |
-| Cuenta de GitHub con acceso a este repositorio | Para bajar el código y el editor mientras el repositorio sea privado |
 | Espacio | Unos 550 MB (las dependencias y los dos WordCraft) |
 
 No hace falta Rust, Visual Studio, bases de datos ni Google: la base de datos es el SQLite que trae Node.
@@ -78,7 +77,7 @@ los mismos salvo donde se aclara).
 
 Elegí una de las dos formas:
 
-- **Sin Git (lo más fácil):** en la página del repositorio, con tu sesión de GitHub iniciada, tocá
+- **Sin Git (lo más fácil):** en la página del repositorio, tocá
   **Code → Download ZIP** y descomprimilo donde quieras tener la app, por ejemplo en
   `C:\Mi espacio`.
 - **Con Git:**
@@ -119,27 +118,25 @@ La app usa dos copias de WordCraft:
 - **El lector**, para leer los Favoritos de otras personas. Es la versión oficial de WordCraft y se
   descarga sola.
 
-Pasos:
+Instalá los dos con un solo comando:
 
-1. Entrá a la versión [**editor-0.19.1**](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1)
-   de los Releases (con tu sesión de GitHub iniciada) y descargá **`wordcraft-editor-0.19.1.zip`**
-   (unos 24 MB). **No lo descomprimas:** dejalo en **Descargas** o en la carpeta de la app.
-2. Instalá los dos:
+```powershell
+npm run preparar
+```
 
-   ```powershell
-   npm run preparar
-   ```
-
-   El comando busca el zip, comprueba que sea exactamente el publicado (SHA-256) y lo instala en
-   `public/wordcraft`. Después baja el lector oficial a `public/wordcraft-lector`.
+El comando descarga el editor (`wordcraft-editor-0.19.1.zip`, unos 24 MB) desde el Release
+[**editor-0.19.1**](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1), comprueba
+que sea exactamente el publicado (SHA-256) y lo instala en `public/wordcraft`. Después baja el lector
+oficial a `public/wordcraft-lector`.
 
 <details>
 <summary>Otras formas de conseguir el editor</summary>
 
+- **Sin conexión, o si la descarga falla:** bajá `wordcraft-editor-0.19.1.zip` desde el
+  [Release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1) y dejalo, sin
+  descomprimir, en **Descargas** o en la carpeta de la app. `npm run preparar` lo usa en lugar de
+  descargarlo.
 - **Zip en otra carpeta:** `node scripts/install-editor.mjs --zip "D:\ruta\wordcraft-editor-0.19.1.zip"`.
-- **Que lo baje solo:** si el repositorio pasa a ser público, `npm run preparar` lo descarga sin el
-  paso 1. Con el repositorio privado también lo baja si antes definís un token de GitHub con permiso
-  de lectura: `$env:GITHUB_TOKEN = "<token>"`.
 - **Compilarlo vos:** `npm run wordcraft:build` (necesita Rust y tarda unos 30 minutos la primera vez;
   ver [`wordcraft/README.md`](wordcraft/README.md)).
 
@@ -245,7 +242,7 @@ al repositorio (`.env.local` y `data/` ya están excluidos en `.gitignore`).
 |---|---|
 | `node` o `npm` *no se reconoce como un comando* | Instalá Node.js y abrí una terminal **nueva** (la que estaba abierta no ve la instalación). |
 | PowerShell: *la ejecución de scripts está deshabilitada en este sistema* | Corré una vez `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` y respondé **S**. También podés escribir `npm.cmd` en lugar de `npm`. |
-| `npm run preparar` dice que no pudo descargar el editor | El repositorio es privado: descargá `wordcraft-editor-0.19.1.zip` desde el [Release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1), dejalo en Descargas sin descomprimir y volvé a correr el comando. |
+| `npm run preparar` dice que no pudo descargar el editor | Revisá la conexión, o descargá `wordcraft-editor-0.19.1.zip` desde el [Release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1), dejalo en Descargas sin descomprimir y volvé a correr el comando. |
 | *El archivo no coincide con el publicado* | La descarga se cortó o es otro archivo: bajalo de nuevo. |
 | La app pide iniciar sesión o muestra un problema de configuración | Revisá que exista `.env.local` con `STORAGE_MODE=local` (y que no se llame `.env.local.txt`). |
 | *El puerto 3000 está ocupado* | Hay otro programa usando ese puerto, a veces una terminal con `npm run dev`: cerralo. |
@@ -294,7 +291,7 @@ Más documentación: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md),
 ## Licencia
 
 © 2026 pantuflonn. **Todos los derechos reservados.** El código de este repositorio no tiene una
-licencia de uso libre: tener acceso a él no da permiso para copiarlo, modificarlo, distribuirlo ni
+licencia de uso libre: que sea visible no da permiso para copiarlo, modificarlo, distribuirlo ni
 venderlo sin autorización escrita del autor.
 
 Partes de terceros, cada una con su propia licencia:

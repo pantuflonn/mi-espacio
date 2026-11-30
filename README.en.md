@@ -9,7 +9,7 @@ and you use it in the browser. Documents stay on your PC and, if you want, in yo
 
 The interface is in Spanish.
 
-> Private repository · © 2026 pantuflonn · All rights reserved (see [License](#license)).
+> © 2026 pantuflonn · All rights reserved (see [License](#license)).
 
 ---
 
@@ -54,7 +54,6 @@ The interface is in Spanish.
 | System | Windows 10/11 (tested), macOS or Linux |
 | [Node.js](https://nodejs.org) | **22.13 or newer** (the LTS version is fine). It includes `npm`. |
 | Browser | An up-to-date Chrome, Edge or Brave, with **hardware acceleration turned on** (see [below](#keeping-the-editor-fast)) |
-| A GitHub account with access to this repository | To download the code and the editor while the repository is private |
 | Disk space | About 550 MB (dependencies and both WordCraft builds) |
 
 You don't need Rust, Visual Studio, a database server or Google: the database is the SQLite built into Node.
@@ -79,7 +78,7 @@ they are the same except where noted.
 
 Pick one of these:
 
-- **Without Git (easiest):** on the repository page, signed in to GitHub, click
+- **Without Git (easiest):** on the repository page, click
   **Code → Download ZIP** and unzip it wherever you want the app, for example `C:\Mi espacio`.
 - **With Git:**
 
@@ -119,27 +118,24 @@ The app uses two copies of WordCraft:
 - **The reader**, for reading other people's Favorites. It is WordCraft's official build and it
   downloads by itself.
 
-Steps:
+Install both with one command:
 
-1. Open the [**editor-0.19.1**](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1)
-   release (signed in to GitHub) and download **`wordcraft-editor-0.19.1.zip`** (about 24 MB).
-   **Don't unzip it:** leave it in **Downloads** or in the app's folder.
-2. Install both:
+```powershell
+npm run preparar
+```
 
-   ```powershell
-   npm run preparar
-   ```
-
-   The command finds the zip, checks that it is exactly the published file (SHA-256) and installs
-   it in `public/wordcraft`. Then it downloads the official reader into `public/wordcraft-lector`.
+The command downloads the editor (`wordcraft-editor-0.19.1.zip`, about 24 MB) from the
+[**editor-0.19.1**](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1) release,
+checks that it is exactly the published file (SHA-256) and installs it in `public/wordcraft`. Then it
+downloads the official reader into `public/wordcraft-lector`.
 
 <details>
 <summary>Other ways to get the editor</summary>
 
+- **Offline, or if the download fails:** download `wordcraft-editor-0.19.1.zip` from the
+  [release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1) and leave it, zipped,
+  in **Downloads** or in the app's folder. `npm run preparar` uses it instead of downloading it.
 - **Zip in another folder:** `node scripts/install-editor.mjs --zip "D:\path\wordcraft-editor-0.19.1.zip"`.
-- **Let it download by itself:** if the repository becomes public, `npm run preparar` downloads it
-  without step 1. While the repository is private it also downloads it if you first set a GitHub token
-  that can read the repository: `$env:GITHUB_TOKEN = "<token>"`.
 - **Build it yourself:** `npm run wordcraft:build` (needs Rust and takes about 30 minutes the first
   time; see [`wordcraft/README.md`](wordcraft/README.md), in Spanish).
 
@@ -242,7 +238,7 @@ Keys go **only** in `.env.local`, or in the **Conexiones** screen. Never commit 
 |---|---|
 | `node` or `npm` *is not recognized as a command* | Install Node.js and open a **new** terminal (the one that was open doesn't see the installation). |
 | PowerShell: *running scripts is disabled on this system* | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and answer **Y**. You can also type `npm.cmd` instead of `npm`. |
-| `npm run preparar` says it couldn't download the editor | The repository is private: download `wordcraft-editor-0.19.1.zip` from the [release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1), leave it zipped in Downloads and run the command again. |
+| `npm run preparar` says it couldn't download the editor | Check your connection, or download `wordcraft-editor-0.19.1.zip` from the [release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1), leave it zipped in Downloads and run the command again. |
 | *El archivo no coincide con el publicado* (the file doesn't match) | The download was cut off or it is another file: download it again. |
 | The app asks you to sign in or shows a settings problem | Check that `.env.local` exists with `STORAGE_MODE=local` (and isn't named `.env.local.txt`). |
 | *El puerto 3000 está ocupado* (port 3000 is in use) | Another program is using that port, sometimes a terminal running `npm run dev`: close it. |
@@ -291,7 +287,7 @@ More documentation (in Spanish): [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md),
 ## License
 
 © 2026 pantuflonn. **All rights reserved.** The code in this repository has no open-source license:
-having access to it does not give permission to copy, modify, distribute or sell it without the
+being able to see it does not give permission to copy, modify, distribute or sell it without the
 author's written authorization.
 
 Third-party parts, each under its own license:

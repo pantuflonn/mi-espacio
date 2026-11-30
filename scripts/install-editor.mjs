@@ -2,13 +2,13 @@
 // Spanish spelling) into public/wordcraft, from the build published in this repository's Releases.
 // Building it yourself needs Rust and about half an hour (npm run wordcraft:build); this takes a minute.
 //
-//   npm run wordcraft:editor                          finds wordcraft-editor-<version>.zip in this folder
-//                                                     or in Downloads; if it isn't there, downloads it
+//   npm run wordcraft:editor                          uses wordcraft-editor-<version>.zip if it is in this
+//                                                     folder or in Downloads; otherwise downloads it
 //   node scripts/install-editor.mjs --zip <file.zip>  a zip somewhere else
 //
-// While the repository is private, GitHub only lets signed-in people download the zip: download it
-// from the Releases page in the browser (it lands in Downloads) and run the command. With GITHUB_TOKEN
-// (or GH_TOKEN) set to a token that can read the repository, the script downloads it itself.
+// Without a connection, download the zip from the Releases page in the browser (it lands in Downloads)
+// and run the command. If the repository is ever private again, GITHUB_TOKEN (or GH_TOKEN) set to a
+// token that can read it lets the script download it.
 // The zip is checked against its SHA-256 before anything is installed. Node only: works on Windows,
 // macOS and Linux.
 import crypto from "node:crypto";
@@ -66,8 +66,8 @@ async function download() {
   const res = await fetch(url).catch(() => null);
   if (!res?.ok) {
     fail(
-      `No se pudo descargar el editor${res ? ` (${res.status})` : ""}. Si el repositorio es privado, GitHub solo deja bajarlo con tu cuenta:\n` +
-        `  1. Entrá a ${PAGE} (con tu sesión de GitHub iniciada)\n` +
+      `No se pudo descargar el editor${res ? ` (${res.status})` : ""}. Revisá la conexión, o bajalo a mano:\n` +
+        `  1. Entrá a ${PAGE}\n` +
         `  2. Descargá ${FILE} (queda en Descargas)\n` +
         `  3. Volvé a correr: npm run wordcraft:editor`,
     );

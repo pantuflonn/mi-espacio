@@ -73,7 +73,7 @@ v0.19.1: solo cambió la línea de versión del contexto de `Cargo.lock`.
 
 | Comando | Resultado |
 |---|---|
-| `npm run wordcraft:editor` | **Lo más simple:** instala esta misma build ya compilada desde los Releases del repositorio (`wordcraft-editor-<versión>.zip`, verificada por SHA-256; `scripts/install-editor.mjs`). Con el repositorio privado, el zip se baja desde la web de GitHub y el comando lo encuentra en Descargas. Al publicar una build nueva: subirla como Release `editor-<versión>` y actualizar `PINNED` en el script. |
+| `npm run wordcraft:editor` | **Lo más simple:** instala esta misma build ya compilada desde los Releases del repositorio (`wordcraft-editor-<versión>.zip`, verificada por SHA-256; `scripts/install-editor.mjs`). Lo descarga solo; sin conexión, usa el zip si está en Descargas o en la carpeta de la app. Al publicar una build nueva: subirla como Release `editor-<versión>` y actualizar `PINNED` en el script. |
 | `npm run wordcraft:build` | `wordcraft/build.mjs` (solo Node: sin bash ni git, anda en Windows). Baja de GitHub el código de la versión fijada (v0.19.1) y craft-i18n, aplica los parches y los diccionarios, compila e instala. Necesita Rust (`rustup`, objetivo `wasm32-unknown-unknown`) y `wasm-bindgen-cli` 0.2.129; `wasm-opt` (binaryen) es opcional. `-- --sin-instalar` deja el resultado en `wordcraft/build/dist` sin tocar `public/wordcraft`. |
 | `npm run wordcraft:install` | Versión oficial sin modificar (bash; verifica su SHA-256). Sin guardado automático ni diccionarios en español: la app pide Ctrl+S. |
 
