@@ -1,0 +1,46 @@
+{
+  "name": "mi-espacio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Espacio de trabajo y archivo digital personal: carpetas, documentos y editor WordCraft, con almacenamiento en Google Drive.",
+  "scripts": {
+    "dev": "next dev",
+    "iniciar": "node scripts/launch.mjs",
+    "local": "node scripts/launch.mjs --local",
+    "detener": "node scripts/launch.mjs --stop",
+    "estado": "node scripts/launch.mjs --status",
+    "instalar-accesos": "node scripts/launch.mjs --install-shortcuts",
+    "quitar-accesos": "node scripts/launch.mjs --remove-shortcuts",
+    "dev:local": "node scripts/local.mjs",
+    "build": "node scripts/build-sw.mjs && next build",
+    "start": "next start",
+    "sw:build": "node scripts/build-sw.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
+    "test": "node --import tsx --test tests/unit/*.test.ts",
+    "test:e2e": "node --import tsx --test tests/e2e/*.test.ts",
+    "wordcraft:install": "bash wordcraft/install-official.sh",
+    "wordcraft:build": "node wordcraft/build.mjs",
+    "wordcraft:editor": "node scripts/install-editor.mjs",
+    "wordcraft:lector": "node scripts/install-reader.mjs",
+    "preparar": "node scripts/install-editor.mjs && node scripts/install-reader.mjs",
+    "genkey": "node -e \"console.log(require('crypto').randomBytes(32).toString('base64'))\""
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "next": "^16.4.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "playwright-core": "^1.63.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

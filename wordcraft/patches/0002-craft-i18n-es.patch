@@ -1,0 +1,9 @@
+diff --git a/locales/es/wordcraft.tsv b/locales/es/wordcraft.tsv
+index 2d77129..2c2391b 100644
+--- a/locales/es/wordcraft.tsv
++++ b/locales/es/wordcraft.tsv
+@@ -2515,3 +2515,4 @@ preview	Title	Título
+ 	Uruguay	Uruguay
+ 	Venezuela	Venezuela
+ 	South Africa	Sudáfrica
++	AutoSave is on: the app that hosts WordCraft saves every change by itself	El autoguardado está activado: la aplicación que contiene WordCraft guarda cada cambio sola

@@ -1,0 +1,628 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 653ae11b75802803764d13389a64238db7e93bd7..cfca21e4ec3e94de1edab6bb64bf840b906b19ec 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -7637,6 +7637,7 @@ name = "wordcraft-web"
+ version = "0.19.1"
+ dependencies = [
+  "craft-web-api",
++ "craft-proof",
+  "craft-web-host",
+  "eframe",
+  "egui",
+diff --git a/apps/wordcraft-web/Cargo.toml b/apps/wordcraft-web/Cargo.toml
+index 8c42c988b185e86fd0fa2c948d017244cbd9f8f8..eedafff25fcabd11b5c00ea5d065de4755007ff2 100644
+--- a/apps/wordcraft-web/Cargo.toml
++++ b/apps/wordcraft-web/Cargo.toml
+@@ -25,6 +25,8 @@ log = { workspace = true }
+ serde_json = { workspace = true }
+ wordcraft-doc = { workspace = true }
+ wordcraft-fonts = { workspace = true }
++# Spanish dictionaries embedded for the browser (src/spanish.rs).
++wordcraft-proof = { workspace = true }
+ 
+ [target.'cfg(target_arch = "wasm32")'.dependencies]
+ # `wgpu` pulls egui-wgpu's defaults: WebGPU plus the WebGL2 fallback.
+diff --git a/apps/wordcraft-web/src/host.rs b/apps/wordcraft-web/src/host.rs
+index 5977fd80e9114f91514b041a8501dc76d101ccf9..4c66fcde1fce462274c9ff4553d6efe64e7e9d68 100644
+--- a/apps/wordcraft-web/src/host.rs
++++ b/apps/wordcraft-web/src/host.rs
+@@ -50,6 +50,12 @@ const MAX_AUTHOR_CHARS: usize = 200;
+ #[derive(Clone)]
+ pub struct Bridge {
+     host: Rc<Host>,
++    /// Documents the host sent, waiting for the next frame: the web shell closes what is open
++    /// first ([`Bridge::take_opens`]), so a host page that keeps one WordCraft running (page host
++    /// mode) gets one document at a time instead of documents piling up beside each other.
++    opens: Inbox,
++    /// `data-host="page"` on the canvas (and no `?host=parent`): the page's own document.
++    page: bool,
+ }
+ 
+ impl Bridge {
+@@ -57,13 +63,26 @@ impl Bridge {
+     /// `data-host="page"` on the canvas, an unframed `?host=parent` page (it stays the normal app
+     /// with downloads), or a parent on another origin.
+     pub fn detect(canvas: &web_sys::HtmlCanvasElement) -> Option<Self> {
+-        Some(Self { host: Rc::new(Host::connect(APP, canvas)?) })
++        let host = Host::connect(APP, canvas)?;
++        let parent = web_sys::window().and_then(|w| w.location().search().ok()).is_some_and(|q| q.contains("host=parent"));
++        let page = !parent && canvas.get_attribute("data-host").as_deref() == Some("page");
++        Some(Self { host: Rc::new(host), opens: Inbox::default(), page })
++    }
++
++    /// Whether the page hosts WordCraft in its own document (`data-host="page"`).
++    pub fn is_page(&self) -> bool {
++        self.page
++    }
++
++    /// The documents the host sent since the last frame.
++    pub fn take_opens(&self) -> Vec<(String, Vec<u8>)> {
++        std::mem::take(&mut *self.opens.lock().unwrap_or_else(|e| e.into_inner()))
+     }
+ 
+     /// Hand saved and exported files to the host instead of downloading them, report unsaved
+     /// changes to it, and hear the files it sends.
+-    pub fn connect(&self, services: &mut Services, inbox: Inbox, ctx: egui::Context) {
+-        self.listen(inbox, ctx);
++    pub fn connect(&self, services: &mut Services, ctx: egui::Context) {
++        self.listen(self.opens.clone(), ctx);
+         let bridge = self.clone();
+         services.host_save = Some(Box::new(move |name: &str, bytes: &[u8], save_as: bool| bridge.post_save(name, bytes, save_as)));
+         // Anything else that would download goes to the host too.
+diff --git a/apps/wordcraft-web/src/host_autosave.rs b/apps/wordcraft-web/src/host_autosave.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe78313c1cb15f11eab468087f776d2e67481f40
+--- /dev/null
++++ b/apps/wordcraft-web/src/host_autosave.rs
+@@ -0,0 +1,269 @@
++//! AutoSave for a hosting page (`?host=parent&autosave=<ms>`, or `data-autosave="<ms>"` on the
++//! canvas in page host mode).
++//!
++//! The browser build has no file to keep writing to, so the stock app never autosaves (#176):
++//! Save hands the bytes to the host page and that's all. A page that stores what WordCraft
++//! saves (a document library, a Drive-backed workspace) can ask for AutoSave instead: with
++//! `autosave=<ms>` on the iframe's URL, WordCraft runs `file.save` once the user has paused
++//! editing for that many milliseconds, which posts `wordcraft:save` (`saveAs: false`) to the host
++//! exactly as Ctrl+S would. The host can also ask for a save right away with a
++//! `{ type: "wordcraft:flush" }` message (before the page is hidden or closed, or from its own
++//! "Save now" button); only the same-origin parent is heard, as for the other host messages.
++//!
++//! The host learns that this build autosaves from `wordcraft:autosave` (`{ delayMs }`), posted
++//! right after `wordcraft:ready`. In page host mode (`data-host="page"`) both messages are DOM
++//! `CustomEvent`s on the canvas, like the other host messages: the page dispatches
++//! `wordcraft:flush` on it and hears `wordcraft:autosave` from it (`detail: { delayMs }`).
++//! The host can also set the interface theme with `wordcraft:theme` (`{ theme: "light" |
++//! "dark" | "system" }`), which runs WordCraft's own `ui.theme` command. A save in a format that can't keep everything (Markdown, plain
++//! text) leaves the document dirty by design; it is not repeated until the user edits again.
++//!
++//! `wordcraft:viewonly` (`{ value: bool }`), sent before `wordcraft:open`, says how the host
++//! shows the next document: `true` opens it for reading only (someone else's document). The
++//! document is then protected with Restrict Editing › Read only under a random password nobody
++//! knows, so no command can change it, and AutoSave stays off until a document opens with
++//! `value: false`. The host still refuses any save of such a document; this only keeps the
++//! editor from offering edits.
++
++use std::cell::Cell;
++use std::rc::Rc;
++
++use serde_json::json;
++use wasm_bindgen::JsCast as _;
++use wordcraft_ui_egui::WordApp;
++
++/// The shortest pause accepted from `autosave=`: a save serializes the whole document.
++const MIN_DELAY_MS: f64 = 500.0;
++/// The longest pause accepted from `autosave=` (ten minutes).
++const MAX_DELAY_MS: f64 = 600_000.0;
++
++pub struct HostAutosave {
++    delay_ms: f64,
++    /// Page host mode: messages are `CustomEvent`s on `canvas`, not `postMessage` to the parent.
++    page: bool,
++    canvas: web_sys::HtmlCanvasElement,
++    flush: Rc<Cell<bool>>,
++    last_edit: f64,
++    /// A save is due once the user pauses.
++    pending: bool,
++    /// The last save left the document dirty (a format that can't keep everything, or a failed
++    /// save): don't save again until the user edits.
++    wait_for_edit: bool,
++    /// A theme the host asked for (`wordcraft:theme`, `{ theme: "light" | "dark" | "system" }`),
++    /// applied on the next frame.
++    theme: Rc<std::cell::RefCell<Option<String>>>,
++    /// The last `wordcraft:viewonly` the host sent, for the next document it opens.
++    view_only_next: Rc<Cell<Option<bool>>>,
++    /// The documents just opened are read-only (`Some(true)`) or editable (`Some(false)`);
++    /// applied once they are open.
++    armed: Option<bool>,
++    /// The open document is read-only: no AutoSave.
++    view_only: bool,
++}
++
++impl HostAutosave {
++    /// AutoSave for this page, or `None` when `autosave=` is missing, zero or not a number.
++    /// Only call it in host mode: outside a host Save is a download.
++    pub fn from_query(value: Option<String>, page: bool, canvas: &web_sys::HtmlCanvasElement) -> Option<Self> {
++        let ms: f64 = value?.trim().parse().ok()?;
++        if !ms.is_finite() || ms <= 0.0 {
++            return None;
++        }
++        Some(Self {
++            delay_ms: ms.clamp(MIN_DELAY_MS, MAX_DELAY_MS),
++            page,
++            canvas: canvas.clone(),
++            flush: Rc::new(Cell::new(false)),
++            last_edit: 0.0,
++            pending: false,
++            wait_for_edit: false,
++            theme: Rc::new(std::cell::RefCell::new(None)),
++            view_only_next: Rc::new(Cell::new(None)),
++            armed: None,
++            view_only: false,
++        })
++    }
++
++    pub fn delay_ms(&self) -> f64 {
++        self.delay_ms
++    }
++
++    /// Hear `wordcraft:flush`: from the same-origin parent (`?host=parent`), or as a
++    /// `CustomEvent` on the canvas (page host mode).
++    pub fn connect(&self, ctx: egui::Context) {
++        let flush = self.flush.clone();
++        let theme = self.theme.clone();
++        if self.page {
++            let flush_ctx = ctx.clone();
++            let on_event = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::CustomEvent)>::new(move |_: web_sys::CustomEvent| {
++                flush.set(true);
++                flush_ctx.request_repaint();
++            });
++            if self.canvas.add_event_listener_with_callback("wordcraft:flush", on_event.as_ref().unchecked_ref()).is_ok() {
++                on_event.forget();
++            }
++            let on_theme = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::CustomEvent)>::new(move |event: web_sys::CustomEvent| {
++                if let Some(t) = js_sys::Reflect::get(&event.detail(), &"theme".into()).ok().and_then(|v| v.as_string()) {
++                    *theme.borrow_mut() = Some(t);
++                    ctx.request_repaint();
++                }
++            });
++            if self.canvas.add_event_listener_with_callback("wordcraft:theme", on_theme.as_ref().unchecked_ref()).is_ok() {
++                on_theme.forget();
++            }
++            let view_only = self.view_only_next.clone();
++            let on_view = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::CustomEvent)>::new(move |event: web_sys::CustomEvent| {
++                view_only.set(Some(js_sys::Reflect::get(&event.detail(), &"value".into()).ok().and_then(|v| v.as_bool()).unwrap_or(false)));
++            });
++            if self.canvas.add_event_listener_with_callback("wordcraft:viewonly", on_view.as_ref().unchecked_ref()).is_ok() {
++                on_view.forget();
++            }
++            return;
++        }
++        let Some(window) = web_sys::window() else { return };
++        let Ok(Some(parent)) = window.parent() else { return };
++        let Ok(origin) = window.location().origin() else { return };
++        let parent_for_check = parent.clone();
++        let view_only = self.view_only_next.clone();
++        let on_message = wasm_bindgen::closure::Closure::<dyn Fn(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
++            if event.origin() != origin || !event.source().is_some_and(|s| js_sys::Object::is(&s, &parent_for_check)) {
++                return;
++            }
++            let data = event.data();
++            let kind = js_sys::Reflect::get(&data, &"type".into()).ok().and_then(|v| v.as_string());
++            match kind.as_deref() {
++                Some("wordcraft:flush") => {
++                    flush.set(true);
++                    ctx.request_repaint();
++                }
++                Some("wordcraft:theme") => {
++                    if let Some(t) = js_sys::Reflect::get(&data, &"theme".into()).ok().and_then(|v| v.as_string()) {
++                        *theme.borrow_mut() = Some(t);
++                        ctx.request_repaint();
++                    }
++                }
++                Some("wordcraft:viewonly") => {
++                    view_only.set(Some(js_sys::Reflect::get(&data, &"value".into()).ok().and_then(|v| v.as_bool()).unwrap_or(false)));
++                }
++                _ => {}
++            }
++        });
++        if window.add_event_listener_with_callback("message", on_message.as_ref().unchecked_ref()).is_ok() {
++            on_message.forget();
++        }
++    }
++
++    /// The host's documents were just handed to the app: they open read-only or editable as the
++    /// last `wordcraft:viewonly` said (editable when it never said).
++    pub fn opened(&mut self) {
++        self.armed = Some(self.view_only_next.take().unwrap_or(false));
++        self.pending = false;
++        self.wait_for_edit = false;
++    }
++
++    /// Protects a document opened for reading only, once it is open.
++    fn apply_view_only(&mut self, app: &mut WordApp, ctx: &egui::Context) {
++        let Some(read_only) = self.armed else { return };
++        if !read_only {
++            self.armed = None;
++            self.view_only = false;
++            return;
++        }
++        if app.session.is_untouched_blank() {
++            ctx.request_repaint_after(std::time::Duration::from_millis(50));
++            return;
++        }
++        self.armed = None;
++        self.view_only = true;
++        let password: String = (0..4).map(|_| format!("{:08x}", (js_sys::Math::random() * 4_294_967_295.0) as u32)).collect();
++        if let Err(e) = app.execute("review.restrict", json!({ "mode": "readOnly", "password": password })) {
++            log::warn!("host read-only: {e}");
++        }
++    }
++
++    /// One frame: note edits, and save once the user has paused (or the host asked).
++    ///
++    /// This runs in `logic`, before the frame's input reaches the document in `ui`: an edit seen
++    /// here has not made the document dirty yet. So an edit only schedules a save, and whether
++    /// there is anything to save is decided when the pause is over. Changes that come without
++    /// input (a picture read from a file, a paste the browser delivers later) are caught by the
++    /// document being dirty with nothing scheduled.
++    pub fn tick(&mut self, app: &mut WordApp, ctx: &egui::Context) {
++        if let Some(theme) = self.theme.borrow_mut().take()
++            && let Err(e) = app.execute("ui.theme", json!({ "value": theme }))
++        {
++            log::warn!("host theme: {e}");
++        }
++        self.apply_view_only(app, ctx);
++        if self.view_only || self.armed.is_some() {
++            self.flush.set(false);
++            self.pending = false;
++            return;
++        }
++        let now = js_sys::Date::now();
++        if ctx.input(|i| i.events.iter().any(is_edit_input)) {
++            self.last_edit = now;
++            self.pending = true;
++            self.wait_for_edit = false;
++        }
++        if app.session.dirty && !self.pending && !self.wait_for_edit {
++            self.last_edit = now;
++            self.pending = true;
++        }
++        let flush = self.flush.replace(false);
++        if !flush && !self.pending {
++            return;
++        }
++        let idle = now - self.last_edit;
++        if !flush && idle < self.delay_ms {
++            ctx.request_repaint_after(std::time::Duration::from_millis((self.delay_ms - idle) as u64 + 50));
++            return;
++        }
++        // Text still being composed (IME) belongs to the next save.
++        if !flush && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Ime(_)))) {
++            ctx.request_repaint_after(std::time::Duration::from_millis(250));
++            return;
++        }
++        self.pending = false;
++        if !app.session.dirty {
++            return;
++        }
++        if let Err(e) = app.execute("file.save", json!({})) {
++            log::warn!("host AutoSave failed: {e}");
++        }
++        self.wait_for_edit = app.session.dirty;
++    }
++}
++
++/// Input that can change the document: typing, editing keys, clipboard, IME, clicks (ribbon
++/// buttons, drags). Pointer movement alone doesn't hold AutoSave back.
++fn is_edit_input(event: &egui::Event) -> bool {
++    matches!(
++        event,
++        egui::Event::Text(_)
++            | egui::Event::Key { pressed: true, .. }
++            | egui::Event::Paste(_)
++            | egui::Event::Cut
++            | egui::Event::Ime(_)
++            | egui::Event::PointerButton { pressed: false, .. }
++    )
++}
++
++/// Tell the host this build autosaves (`wordcraft:autosave`, sent after `wordcraft:ready`): a
++/// message to the parent, or a `CustomEvent` on the canvas in page host mode.
++pub fn announce(delay_ms: f64, page: bool, canvas: &web_sys::HtmlCanvasElement) {
++    let detail = js_sys::Object::new();
++    let _ = js_sys::Reflect::set(&detail, &"delayMs".into(), &delay_ms.into());
++    if page {
++        let init = web_sys::CustomEventInit::new();
++        init.set_detail(&detail);
++        if let Ok(event) = web_sys::CustomEvent::new_with_event_init_dict("wordcraft:autosave", &init) {
++            let _ = canvas.dispatch_event(&event);
++        }
++        return;
++    }
++    let Some(window) = web_sys::window() else { return };
++    let (Ok(Some(parent)), Ok(origin)) = (window.parent(), window.location().origin()) else { return };
++    let _ = js_sys::Reflect::set(&detail, &"type".into(), &"wordcraft:autosave".into());
++    let _ = parent.post_message(&detail, &origin);
++}
+diff --git a/apps/wordcraft-web/src/main.rs b/apps/wordcraft-web/src/main.rs
+index 285ce2e4359e0d4b51fc3a547b4ba0ad99b582aa..d11df7dc756b76d0cf3da72021071819482c7200 100644
+--- a/apps/wordcraft-web/src/main.rs
++++ b/apps/wordcraft-web/src/main.rs
+@@ -25,6 +25,10 @@ mod api;
+ #[cfg(target_arch = "wasm32")]
+ mod host;
+ #[cfg(target_arch = "wasm32")]
++mod host_autosave;
++#[cfg(target_arch = "wasm32")]
++mod spanish;
++#[cfg(target_arch = "wasm32")]
+ mod web;
+ 
+ #[cfg(target_arch = "wasm32")]
+diff --git a/apps/wordcraft-web/src/spanish.rs b/apps/wordcraft-web/src/spanish.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c16cbcd288cb12f52441a69fd1f7eb2876f060a4
+--- /dev/null
++++ b/apps/wordcraft-web/src/spanish.rs
+@@ -0,0 +1,28 @@
++//! Spanish spelling in the browser. craft-proof checks Spanish with installed Hunspell
++//! dictionaries, which a web page doesn't have (and Language packs can't be downloaded there), so
++//! this build embeds LibreOffice's (dictionaries/es/README.md) and installs them at startup.
++use wordcraft_proof::ProofLang;
++
++const ES_AFF: &str = include_str!("../dictionaries/es/es_ES.aff");
++const ES_DIC: &str = include_str!("../dictionaries/es/es_ES.dic");
++const AR_AFF: &str = include_str!("../dictionaries/es/es_AR.aff");
++const AR_DIC: &str = include_str!("../dictionaries/es/es_AR.dic");
++const MX_AFF: &str = include_str!("../dictionaries/es/es_MX.aff");
++const MX_DIC: &str = include_str!("../dictionaries/es/es_MX.dic");
++
++/// Gives each Spanish variety its dictionary: Spain es_ES, Latin America and Uruguay es_AR
++/// (Rioplatense, which `es-AR` text uses; Uruguay adds the `vos` forms itself), Mexico es_MX.
++pub fn install() {
++    let start = js_sys::Date::now();
++    for (lang, aff, dic) in [
++        (ProofLang::Es, ES_AFF, ES_DIC),
++        (ProofLang::Es419, AR_AFF, AR_DIC),
++        (ProofLang::EsUy, AR_AFF, AR_DIC),
++        (ProofLang::EsMx, MX_AFF, MX_DIC),
++    ] {
++        if let Err(e) = wordcraft_proof::es::install_dictionary(lang, aff, dic) {
++            log::warn!("Spanish spelling ({lang:?}): {e}");
++        }
++    }
++    log::info!("Spanish dictionaries installed in {:.0} ms", js_sys::Date::now() - start);
++}
+diff --git a/apps/wordcraft-web/src/web.rs b/apps/wordcraft-web/src/web.rs
+index fb808decf86eaec1b2f1bf9fce3ae2c4e82e6dad..4ad8d5cc9563fcaa6b90e51e7bf6b1acf9454385 100644
+--- a/apps/wordcraft-web/src/web.rs
++++ b/apps/wordcraft-web/src/web.rs
+@@ -35,8 +35,13 @@ pub fn start() {
+         // on the canvas (`host`). The host guards leaving the page, so this one doesn't.
+         let bridge = crate::host::Bridge::detect(&canvas);
+         let app_bridge = bridge.clone();
++        let host_canvas = canvas.clone();
++        let announce_canvas = canvas.clone();
+         let dirty = Rc::new(Cell::new(false));
+         let saves = AsyncSaves::default();
++        // Set by the app creator when `autosave=` is on; announced after `wordcraft:ready`.
++        let announce_autosave = Rc::new(Cell::new(0.0_f64));
++        let announce_after_ready = announce_autosave.clone();
+         if bridge.is_none()
+             && let Err(e) = guard_unload(dirty.clone(), saves.clone())
+         {
+@@ -74,7 +79,7 @@ pub fn start() {
+                     let messages = Rc::new(RefCell::new(Vec::new()));
+                     let mut services = services(inbox.clone(), cc.egui_ctx.clone(), dirty, saves.clone(), messages.clone());
+                     if let Some(bridge) = &app_bridge {
+-                        bridge.connect(&mut services, inbox.clone(), cc.egui_ctx.clone());
++                        bridge.connect(&mut services, cc.egui_ctx.clone());
+                     }
+                     let control = crate::api::install(cc.egui_ctx.clone());
+                     let mut app = WordApp::new(session, services).with_control(control);
+@@ -98,20 +103,41 @@ pub fn start() {
+                     // The host's name for the user signs this visit's work, but isn't stored as the
+                     // browser's own preference, which a visit outside the host would restore.
+                     if app_bridge.is_some()
+-                        && let Some(author) = query_param("author")
++                        && let Some(author) = host_param(&host_canvas, "author")
+                     {
+                         let own = app.session.author.clone();
+                         crate::host::Bridge::set_author(&mut app, &author);
+                         prefs.keep_own_author(&app.session.author, &own);
+                     }
+-                    Ok(Box::new(WebShell { app, inbox, messages, prefs }))
++                    // `autosave=<ms>` in host mode: save after a pause in editing (host_autosave).
++                    // In page host mode the settings are attributes of the canvas (`data-autosave`,
++                    // `data-author`): the page's URL is the host's own, not WordCraft's.
++                    let autosave = match &app_bridge {
++                        Some(bridge) => crate::host_autosave::HostAutosave::from_query(host_param(&host_canvas, "autosave"), bridge.is_page(), &host_canvas),
++                        None => None,
++                    };
++                    if let Some(autosave) = &autosave {
++                        autosave.connect(cc.egui_ctx.clone());
++                        announce_autosave.set(autosave.delay_ms());
++                        app.host_autosave = true;
++                    }
++                    // Spanish spelling (Spain, Latin America, Uruguay, Mexico): the dictionaries
++                    // are embedded, since the browser has no Hunspell folder to read them from.
++                    crate::spanish::install();
++                    Ok(Box::new(WebShell { app, inbox, messages, prefs, autosave, bridge: app_bridge }))
+                 }),
+             )
+             .await;
+         // Ready only once the runner is up: starting can still fail after the app is made.
+         if let Some(bridge) = &bridge {
+             match &result {
+-                Ok(()) => bridge.post_ready(),
++                Ok(()) => {
++                    bridge.post_ready();
++                    let delay = announce_after_ready.get();
++                    if delay > 0.0 {
++                        crate::host_autosave::announce(delay, bridge.is_page(), &announce_canvas);
++                    }
++                }
+                 Err(e) => bridge.post_failed(&format!("{e:?}")),
+             }
+         }
+@@ -124,6 +150,25 @@ pub fn start() {
+     });
+ }
+ 
++/// Closes every open document without asking, leaving the blank one a new window has, so the
++/// next file opens in its place rather than beside it.
++fn close_all_documents(app: &mut WordApp) {
++    for _ in 0..64 {
++        if app.session.is_untouched_blank() {
++            return;
++        }
++        if let Err(e) = app.execute("file.closeDocument", serde_json::json!({"force": true})) {
++            log::warn!("host open: couldn't close the previous document: {e}");
++            return;
++        }
++    }
++}
++
++/// A host setting: the canvas's `data-<key>` attribute (page host mode), else `?<key>=` on the URL.
++fn host_param(canvas: &web_sys::HtmlCanvasElement, key: &str) -> Option<String> {
++    canvas.get_attribute(&format!("data-{key}")).filter(|v| !v.is_empty()).or_else(|| query_param(key))
++}
++
+ fn query() -> String {
+     web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default()
+ }
+@@ -139,6 +184,10 @@ struct WebShell {
+     inbox: Inbox,
+     messages: Rc<RefCell<Vec<String>>>,
+     prefs: crate::prefs::PrefsSync,
++    /// Host AutoSave (`?host=parent&autosave=<ms>`), when the host asked for it.
++    autosave: Option<crate::host_autosave::HostAutosave>,
++    /// The host page, when WordCraft is hosted.
++    bridge: Option<crate::host::Bridge>,
+ }
+ 
+ fn local_storage() -> Option<web_sys::Storage> {
+@@ -159,7 +208,23 @@ impl eframe::App for WebShell {
+         for msg in msgs {
+             self.app.status(msg);
+         }
++        // A document from the host replaces the open ones: the host keeps one document at a time
++        // (it has saved or discarded the previous one before sending the next).
++        if let Some(bridge) = &self.bridge {
++            let files = bridge.take_opens();
++            if !files.is_empty() {
++                close_all_documents(&mut self.app);
++                if let Some(autosave) = &mut self.autosave {
++                    autosave.opened();
++                }
++                self.inbox.lock().unwrap_or_else(|e| e.into_inner()).extend(files);
++                ctx.request_repaint();
++            }
++        }
+         self.app.logic(ctx);
++        if let Some(autosave) = &mut self.autosave {
++            autosave.tick(&mut self.app, ctx);
++        }
+         // Store changed preferences straight away: a reload or closed tab runs no exit code (#2132).
+         if let Some(json) = self.prefs.changed(&self.app) {
+             match local_storage() {
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index b2533e5f1f0c722aa48e4d845f7255979217e434..ce3b7bd65cbdb74f9f0c863f7e407e7d7aa96a06 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -137,6 +137,7 @@ impl WordApp {
+             frame_ms: 0.0,
+             quit_requested: false,
+             autosave: true,
++            host_autosave: false,
+             zotero: zotero::ZoteroLink::default(),
+             ctx: None,
+             ime_origin: false,
+diff --git a/crates/ui-egui/src/chrome.rs b/crates/ui-egui/src/chrome.rs
+index b74b63b6d332a83a98591e1757cf0662231e05b7..a0ed53e1c10bf6c1cc25e91dbe8aa0f19e990c89 100644
+--- a/crates/ui-egui/src/chrome.rs
++++ b/crates/ui-egui/src/chrome.rs
+@@ -337,8 +337,10 @@ pub fn title_bar(app: &mut WordApp, ui: &mut Ui) {
+                     ui.spacing_mut().item_spacing = vec2(2.0, 0.0);
+                     // AutoSave switch: greyed out, with the reason as its tooltip, when AutoSave can't
+                     // cover the document (#196, #176); clicking it then offers Save As where that helps.
+-                    let block = app.autosave_block();
+-                    let on = app.autosaves();
++                    // Hosted with AutoSave of its own: the page saves every change, so the switch shows on.
++                    let hosted = app.host_autosave;
++                    let block = if hosted { None } else { app.autosave_block() };
++                    let on = hosted || app.autosaves();
+                     let color = if block.is_some() { t.text_dim.gamma_multiply(0.6) } else { t.text_dim };
+                     // The text is part of the switch (#3370): clicking it toggles AutoSave, and chrome
+                     // text is not document text to select (double-clicking it copied "AutoSave").
+@@ -356,12 +358,18 @@ pub fn title_bar(app: &mut WordApp, ui: &mut Ui) {
+                     ui.painter().rect(r, 8.0, fill, Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
+                     let knob = autosave_knob_x(rtl, on, r);
+                     ui.painter().circle_filled(pos2(knob, r.center().y), 5.0, knob_fill);
+-                    let tip = block
+-                        .as_ref()
+-                        .map_or_else(|| tl!("AutoSave saves every change to the file (needs a saved document)").to_string(), |b| b.reason());
++                    let tip = if hosted {
++                        tl!("AutoSave is on: the app that hosts WordCraft saves every change by itself").to_string()
++                    } else {
++                        block
++                            .as_ref()
++                            .map_or_else(|| tl!("AutoSave saves every change to the file (needs a saved document)").to_string(), |b| b.reason())
++                    };
+                     let text = text.on_hover_text(tip.as_str()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                     let resp = resp.on_hover_text(tip.as_str()).on_hover_cursor(egui::CursorIcon::PointingHand);
+-                    if text.clicked() || resp.clicked() {
++                    if hosted && (text.clicked() || resp.clicked()) {
++                        app.status(tip.clone());
++                    } else if text.clicked() || resp.clicked() {
+                         match block {
+                             None => {
+                                 let _ = app.run("file.autosave", json!({}));
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 8e25e4d1ca4477c7341555d0b7aa4d985839b1b4..499915feab4496c726ac41e36c768a60263ab008 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -739,6 +739,10 @@ pub struct WordApp {
+     escape_free: bool,
+     pub quit_requested: bool,
+     pub autosave: bool,
++    /// The page hosting WordCraft saves every change itself (`?host=parent&autosave=` or
++    /// `data-autosave` in page host mode): the AutoSave switch shows it on instead of offering
++    /// AutoSave the browser can't do.
++    pub host_autosave: bool,
+     /// The document's fonts that aren't installed, for the status bar and the font box, and the
+     /// layout they were read from.
+     pub missing_fonts: crate::chrome::MissingFontsMemo,
+diff --git a/crates/ui-egui/src/options.rs b/crates/ui-egui/src/options.rs
+index 43d52168791a22c2771b5a0e0c9fdd3996116c17..5a256bc759445af41b672c4de7d8cd7e66519099 100644
+--- a/crates/ui-egui/src/options.rs
++++ b/crates/ui-egui/src/options.rs
+@@ -498,9 +498,12 @@ fn save(app: &mut WordApp, ui: &mut Ui) {
+     section(ui, "Save documents");
+     // The browser can't write to the user's files, so AutoSave can't be turned on there (#176).
+     let browser = app.autosave_block() == Some(crate::AutoSaveBlock::Browser);
+-    let mut autosave = app.autosave && !browser;
+-    let r = ui.add_enabled_ui(!browser, |ui| ui.checkbox(&mut autosave, tl!("AutoSave documents you have saved in WordCraft"))).inner;
+-    if browser {
++    let hosted = app.host_autosave;
++    let mut autosave = hosted || (app.autosave && !browser);
++    let r = ui.add_enabled_ui(!browser && !hosted, |ui| ui.checkbox(&mut autosave, tl!("AutoSave documents you have saved in WordCraft"))).inner;
++    if hosted {
++        r.on_disabled_hover_text(tl!("AutoSave is on: the app that hosts WordCraft saves every change by itself"));
++    } else if browser {
+         r.on_disabled_hover_text(crate::AutoSaveBlock::Browser.reason());
+     } else if r.changed() {
+         app.autosave = autosave;
+diff --git a/crates/ui-egui/src/window_ui.rs b/crates/ui-egui/src/window_ui.rs
+index 125b2bd10065babd351b8039d015eaa4d97df391..1e365fe5774d403f10349bed3d40aae8e7165b9a 100644
+--- a/crates/ui-egui/src/window_ui.rs
++++ b/crates/ui-egui/src/window_ui.rs
+@@ -203,6 +203,7 @@ impl WordApp {
+             frame_ms: _,
+             quit_requested: _,
+             autosave: _,
++            host_autosave: _,
+             zotero: _,
+             ctx: _,
+             read_aloud_error: _,

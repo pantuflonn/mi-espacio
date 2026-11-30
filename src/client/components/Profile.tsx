@@ -1,0 +1,197 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import type { ProfileDTO } from "@/shared/types";
+import { api, errorMessage } from "../api";
+import { prepareCover } from "../image";
+import { sync } from "../editor/sync";
+import { useToast } from "./Toasts";
+import { storageName, useWorkspace } from "./Workspace";
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts[parts.length - 1][0] ?? "") : "")).toUpperCase() || "?";
+}
+
+/** The profile photo, or the initials of the name when there is none. */
+export function Avatar({ profile, size }: { profile: ProfileDTO; size: number }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [profile.avatarUrl]);
+  return (
+    <span className="avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }} aria-hidden="true">
+      {profile.avatarUrl && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={profile.avatarUrl} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      ) : (
+        initials(profile.displayName)
+      )}
+    </span>
+  );
+}
+
+/** The circle at the top right: the profile photo, and a panel with everything about the profile. */
+export function ProfileButton() {
+  const { session, setProfile } = useWorkspace();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(session.profile.displayName);
+  const [busy, setBusy] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const local = session.storageMode === "local";
+  const signedIn = session.login === "google";
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const saveName = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      setProfile(await api<ProfileDTO>("/api/profile", { method: "PATCH", json: { name } }));
+      setEditing(false);
+      toast.info("Nombre actualizado");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="profile" ref={root}>
+      <button
+        type="button"
+        className="profile__button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Perfil de ${session.profile.displayName}`}
+        title={session.profile.displayName}
+        onClick={() => {
+          setOpen((o) => !o);
+          setEditing(false);
+          setName(session.profile.displayName);
+        }}
+      >
+        <Avatar profile={session.profile} size={34} />
+      </button>
+      {open && (
+        <div className="profile__panel" role="dialog" aria-label="Tu perfil">
+          <div className="profile__head">
+            <button type="button" className="profile__photo" title="Cambiar foto" onClick={() => fileInput.current?.click()} disabled={busy}>
+              <Avatar profile={session.profile} size={72} />
+              <span className="profile__photo-edit">Cambiar</span>
+            </button>
+            <div className="profile__who">
+              {editing ? (
+                <form onSubmit={saveName} className="profile__name-form">
+                  <label className="visually-hidden" htmlFor="perfil-nombre">Nombre</label>
+                  <input id="perfil-nombre" type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus />
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button type="submit" className="btn btn--small btn--primary" disabled={busy || !name.trim()}>Guardar</button>
+                    <button type="button" className="btn btn--small" onClick={() => setEditing(false)}>Cancelar</button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <strong className="profile__name">{session.profile.displayName}</strong>
+                  <button type="button" className="profile__link" onClick={() => setEditing(true)}>Cambiar nombre</button>
+                </>
+              )}
+              {signedIn && <span className="profile__meta">{session.user.email}</span>}
+            </div>
+          </div>
+          <dl className="profile__facts">
+            <div>
+              <dt>Documentos guardados en</dt>
+              <dd>
+                {local ? (session.driveSaveAll ? "esta PC y Google Drive" : "esta PC") : session.storageWhere === "device" ? "esta PC" : `Google Drive (${session.drive.account ?? session.user.email})`}
+              </dd>
+            </div>
+            <div>
+              <dt>Cuenta</dt>
+              <dd>{signedIn ? "Google" : "sin inicio de sesión (solo esta PC)"}</dd>
+            </div>
+            <div>
+              <dt>Firma en comentarios del editor</dt>
+              <dd>{session.profile.displayName}</dd>
+            </div>
+          </dl>
+          <div className="profile__actions">
+            {session.profile.hasOwnAvatar && (
+              <button
+                type="button"
+                className="btn btn--small"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    setProfile(await api<ProfileDTO>("/api/profile/avatar", { method: "DELETE" }));
+                  } catch (err) {
+                    toast.error(errorMessage(err));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Quitar foto
+              </button>
+            )}
+            <Link href="/perfil" className="btn btn--small btn--primary" onClick={() => setOpen(false)}>Ver mi perfil</Link>
+            <Link href="/conexiones" className="btn btn--small" onClick={() => setOpen(false)}>Conexiones</Link>
+            <Link href="/ajustes" className="btn btn--small" onClick={() => setOpen(false)}>Ajustes</Link>
+            {signedIn && (
+              <button
+                type="button"
+                className="btn btn--small"
+                onClick={async () => {
+                  if (sync.hasPending() && !window.confirm(`Hay cambios que todavía no se subieron a ${storageName(session)}. Se subirán la próxima vez que entres desde este navegador. ¿Cerrar sesión?`)) return;
+                  await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+                  window.location.href = "/login";
+                }}
+              >
+                Cerrar sesión
+              </button>
+            )}
+          </div>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+            className="visually-hidden"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              setBusy(true);
+              try {
+                const blob = await prepareCover(file, 512);
+                setProfile(await api<ProfileDTO>("/api/profile/avatar", { method: "PUT", headers: { "Content-Type": blob.type || file.type }, body: blob }));
+                toast.info("Foto de perfil actualizada");
+              } catch (err) {
+                toast.error(`No se pudo cambiar la foto: ${errorMessage(err)}`);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

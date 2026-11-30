@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023", "webworker"],
+    "types": ["node"],
+    "incremental": false,
+    "plugins": []
+  },
+  "include": ["src/client/device/sw.ts"],
+  "exclude": ["node_modules", "public"]
+}

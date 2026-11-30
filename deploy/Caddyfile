@@ -1,0 +1,14 @@
+# HTTPS automático con Caddy (https://caddyserver.com) delante de la app.
+# 1. Apuntá un dominio (o subdominio) a tu servidor.
+# 2. En .env: APP_URL=https://mi-espacio.tudominio.com  y agregá esa URL + /api/auth/google/callback
+#    como URI de redirección en Google Cloud.
+# 3. npm run build && npm start   (escucha en el puerto 3000)
+# 4. caddy run --config deploy/Caddyfile
+mi-espacio.tudominio.com {
+	# El editor pesa ~59 MB sin comprimir: zstd/gzip lo bajan a ~15-21 MB.
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000
+	request_body {
+		max_size 110MB
+	}
+}

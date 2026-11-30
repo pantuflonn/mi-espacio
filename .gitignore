@@ -1,0 +1,16 @@
+node_modules/
+.next/
+data/
+.env
+.env.local
+public/wordcraft/
+public/wordcraft-lector/
+wordcraft/build/
+*.log
+/.next-prueba/
+*.tsbuildinfo
+# Copias de seguridad y archivos de trabajo locales
+respaldo/
+Claude outputs/
+# El editor compilado se descarga del Release (npm run wordcraft:editor)
+wordcraft-editor-*.zip

@@ -1,0 +1,13 @@
+import type { NextRequest } from "next/server";
+import { json, requireUser, route } from "@/server/http";
+import { showcaseMeta } from "@/server/people";
+
+export const runtime = "nodejs";
+
+type Params = { params: Promise<{ id: string; docId: string }> };
+
+export const GET = route(async (req: NextRequest, { params }: Params) => {
+  const viewer = requireUser(req);
+  const { id, docId } = await params;
+  return json(showcaseMeta(viewer, id, docId));
+});
