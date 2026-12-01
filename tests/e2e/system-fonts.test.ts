@@ -108,3 +108,30 @@ test("the editor installs the PC's font a document asks for", async (t) => {
   const still = (await missing()) ?? [];
   assert.ok(!still.some((f) => f.toLowerCase() === family.toLowerCase()), `${family} ya no falta (faltan: ${still.join(", ") || "ninguna"})`);
 });
+
+test("a document in WordCraft's default font (Aptos) shows no missing font when this PC or its Office has Aptos", async (t) => {
+  const aptos = await api<{ files: unknown[] }>(`/api/fonts?family=Aptos`);
+  if (!aptos.files.length) return t.skip("esta PC no tiene Aptos (ni instalada ni en las fuentes de Office)");
+  // No font named: WordCraft draws the text in its default, Aptos.
+  const files = unzipSync(blankDocxBytes("aptos"));
+  files["word/document.xml"] = strToU8(strFromU8(files["word/document.xml"]!).replace("<w:p/>", "<w:p><w:r><w:t>Texto en la fuente de siempre.</w:t></w:r></w:p>"));
+  const doc = await api(`/api/folders/${folderId}/upload`, {
+    method: "POST",
+    headers: { "X-File-Name": encodeURIComponent("aptos.docx"), "Content-Type": "application/octet-stream" },
+    body: Buffer.from(zipSync(files)),
+  });
+  const page = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "es-AR" })).newPage();
+  await page.goto(`${BASE}/documento/${doc.id}`);
+  const missing = () =>
+    page.evaluate(async () => {
+      const w = (window as unknown as { wordcraft?: { execute(c: string, p?: object): Promise<any> } }).wordcraft;
+      if (!w) return null;
+      const r = await w.execute("font.missing", {}).catch(() => null);
+      const list = (r?.missing ?? r?.result?.missing ?? []) as { font: string }[];
+      return list.map((m) => m.font);
+    });
+  const status = () => page.locator("[data-testid=save-status]").innerText().catch(() => "");
+  await until(async () => (await missing()) !== null && (await status()).startsWith("Guardado"), 180_000, "documento abierto en WordCraft");
+  await until(async () => !((await missing()) ?? []).some((f) => /^aptos/i.test(f)), 60_000, "Aptos cargada en el editor");
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/editor-aptos.png` });
+});

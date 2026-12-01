@@ -1,0 +1,51 @@
+diff --git a/crates/ui-egui/src/chrome.rs b/crates/ui-egui/src/chrome.rs
+--- a/crates/ui-egui/src/chrome.rs
++++ b/crates/ui-egui/src/chrome.rs
+@@ -395,7 +395,9 @@
+                         // The room left of the account button and its space, less the spaces between the
+                         // three controls and a gap from the Quick Access Toolbar.
+                         let room = ui.available_width() - control_h - 8.0 - 3.0 * ui.spacing().item_spacing.x - 8.0;
+-                        let fit = TitleBarFit::new(room, app.ui.show_discord, control_h);
++                        // Hosted by an app that saves by itself: no community button, whatever the saved option says.
++                        let show_discord = app.ui.show_discord && !app.host_autosave;
++                        let fit = TitleBarFit::new(room, show_discord, control_h);
+                         // Account / community.
+                         let (r, resp) = ui.allocate_exact_size(vec2(control_h, control_h), Sense::click());
+                         ui.painter().circle_filled(r.center(), control_h / 2.0 - 1.0, t.accent);
+@@ -406,7 +408,7 @@
+                             let _ = app.run("ui.backstage", json!({"value": true, "page": "options", "pane": "general"}));
+                         }
+                         ui.add_space(8.0);
+-                        if app.ui.show_discord {
++                        if show_discord {
+                             let (r, resp) = ui.allocate_exact_size(vec2(if fit.discord_label { 84.0 } else { 22.0 }, 22.0), Sense::click());
+                             ui.painter().rect_filled(r, 11.0, if resp.hovered() { t.accent_text } else { t.accent });
+                             let icon_x = if fit.discord_label { 13.0 } else { 11.0 };
+diff --git a/crates/ui-egui/src/backstage.rs b/crates/ui-egui/src/backstage.rs
+--- a/crates/ui-egui/src/backstage.rs
++++ b/crates/ui-egui/src/backstage.rs
+@@ -60,7 +60,8 @@
+ /// link with it.
+ fn bottom_links(app: &WordApp) -> Vec<(&'static str, &'static str)> {
+     let mut links = vec![("About", "about")];
+-    if app.ui.show_discord {
++    // Hosted by an app that saves by itself: no community link either.
++    if app.ui.show_discord && !app.host_autosave {
+         links.push(("Discord community", "discord"));
+     }
+     links
+diff --git a/crates/ui-egui/src/options.rs b/crates/ui-egui/src/options.rs
+--- a/crates/ui-egui/src/options.rs
++++ b/crates/ui-egui/src/options.rs
+@@ -249,7 +249,10 @@
+     {
+         let _ = app.run("view.darkMode", json!({"value": dark_page}));
+     }
+-    ui.checkbox(&mut app.ui.show_discord, tl!("Show the community button in the title bar"));
++    // Hosted by an app that saves by itself, the community button never shows: no option for it.
++    if !app.host_autosave {
++        ui.checkbox(&mut app.ui.show_discord, tl!("Show the community button in the title bar"));
++    }
+     ui.checkbox(&mut app.ui.font_download_notice, tl!("Tell me when a document's missing fonts can be downloaded"));
+     default_app_button(app, ui);
+     ui.add_space(8.0);

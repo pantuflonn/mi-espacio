@@ -124,19 +124,19 @@ Instalá los dos con un solo comando:
 npm run preparar
 ```
 
-El comando descarga el editor (`wordcraft-editor-0.19.1.zip`, unos 24 MB) desde el Release
-[**editor-0.19.1**](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1), comprueba
+El comando descarga el editor (`wordcraft-editor-0.19.1-2.zip`, unos 24 MB) desde el Release
+[**editor-0.19.1-2**](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1-2), comprueba
 que sea exactamente el publicado (SHA-256) y lo instala en `public/wordcraft`. Después baja el lector
 oficial a `public/wordcraft-lector`.
 
 <details>
 <summary>Otras formas de conseguir el editor</summary>
 
-- **Sin conexión, o si la descarga falla:** bajá `wordcraft-editor-0.19.1.zip` desde el
-  [Release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1) y dejalo, sin
+- **Sin conexión, o si la descarga falla:** bajá `wordcraft-editor-0.19.1-2.zip` desde el
+  [Release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1-2) y dejalo, sin
   descomprimir, en **Descargas** o en la carpeta de la app. `npm run preparar` lo usa en lugar de
   descargarlo.
-- **Zip en otra carpeta:** `node scripts/install-editor.mjs --zip "D:\ruta\wordcraft-editor-0.19.1.zip"`.
+- **Zip en otra carpeta:** `node scripts/install-editor.mjs --zip "D:\ruta\wordcraft-editor-0.19.1-2.zip"`.
 - **Compilarlo vos:** `npm run wordcraft:build` (necesita Rust y tarda unos 30 minutos la primera vez;
   ver [`wordcraft/README.md`](wordcraft/README.md)).
 
@@ -205,7 +205,8 @@ Para quitar las dos cosas: `npm run quitar-accesos`.
   - Chrome: `chrome://settings/system` → **Usar la aceleración de gráficos cuando esté disponible**.
   - Edge: `edge://settings/system` → **Usar la aceleración de gráficos cuando esté disponible**.
 - **Fuentes.** El editor usa las fuentes instaladas en tu PC. Los documentos nuevos están en **Aptos**
-  (la fuente actual de Word). Si no la tenés, aparece un triángulo rojo en el cuadro de fuente y el
+  (la fuente actual de Word). Si tenés Word (Microsoft 365), la app la toma sola de las fuentes de
+  Office y no hace falta nada más. Si no la tenés, aparece un triángulo rojo en el cuadro de fuente y el
   aviso *Get the Missing Fonts*. Instalala gratis desde
   [Microsoft](https://www.microsoft.com/download/details.aspx?id=106087): descomprimí el zip,
   seleccioná los `.ttf` y hacé **clic derecho → Instalar para todos los usuarios**. Después recargá
@@ -242,7 +243,7 @@ al repositorio (`.env.local` y `data/` ya están excluidos en `.gitignore`).
 |---|---|
 | `node` o `npm` *no se reconoce como un comando* | Instalá Node.js y abrí una terminal **nueva** (la que estaba abierta no ve la instalación). |
 | PowerShell: *la ejecución de scripts está deshabilitada en este sistema* | Corré una vez `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` y respondé **S**. También podés escribir `npm.cmd` en lugar de `npm`. |
-| `npm run preparar` dice que no pudo descargar el editor | Revisá la conexión, o descargá `wordcraft-editor-0.19.1.zip` desde el [Release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1), dejalo en Descargas sin descomprimir y volvé a correr el comando. |
+| `npm run preparar` dice que no pudo descargar el editor | Revisá la conexión, o descargá `wordcraft-editor-0.19.1-2.zip` desde el [Release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1-2), dejalo en Descargas sin descomprimir y volvé a correr el comando. |
 | *El archivo no coincide con el publicado* | La descarga se cortó o es otro archivo: bajalo de nuevo. |
 | La app pide iniciar sesión o muestra un problema de configuración | Revisá que exista `.env.local` con `STORAGE_MODE=local` (y que no se llame `.env.local.txt`). |
 | *El puerto 3000 está ocupado* | Hay otro programa usando ese puerto, a veces una terminal con `npm run dev`: cerralo. |

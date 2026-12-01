@@ -10,6 +10,8 @@
 //                                     documents), one document per editor, data-author in page host
 //                                     mode, and the Spanish spelling dictionaries embedded
 //   patches/0002-craft-i18n-es.patch  the Spanish text of the one new interface string
+//   patches/0003-host-sin-discord.patch  hosted by the app (AutoSave by the page): no Discord button
+//                                     in the title bar, no Discord link in File, no option for it
 //
 // Needs Rust (rustup) with the wasm32-unknown-unknown target, and wasm-bindgen-cli at the version
 // in WordCraft's Cargo.lock (in PATH or in wordcraft/build/tools). Optional: wasm-opt (binaryen, in
@@ -196,6 +198,7 @@ async function main() {
   let files = zipFiles(zip);
   if (!files.has("apps/wordcraft-web/Cargo.toml")) fail(`El zip de WordCraft ${VERSION} no tiene apps/wordcraft-web.`);
   files = patched(files, path.join(HERE, "patches", "0001-host-autosave.patch"));
+  files = patched(files, path.join(HERE, "patches", "0003-host-sin-discord.patch"));
   const dict = path.join(HERE, "dictionaries", "es");
   for (const name of fs.readdirSync(dict)) files.set(`apps/wordcraft-web/dictionaries/es/${name}`, fs.readFileSync(path.join(dict, name)));
   console.log(`Código de WordCraft ${VERSION} con el parche: ${sync(SRC, files)} archivos actualizados en ${path.relative(ROOT, SRC)}`);
@@ -254,6 +257,8 @@ async function main() {
     viewOnly: true,
     spanishDictionaries: ["es-ES", "es-AR", "es-MX"],
     patch: "0001-host-autosave.patch",
+    patches: ["0001-host-autosave.patch", "0003-host-sin-discord.patch"],
+    noDiscord: true,
     wasmBindgen: wbVersion,
     wasmOpt: !!wasmOpt,
     rustc: capture(which("rustc") ?? "rustc", ["--version"]),

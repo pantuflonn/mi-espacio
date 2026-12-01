@@ -124,18 +124,18 @@ Install both with one command:
 npm run preparar
 ```
 
-The command downloads the editor (`wordcraft-editor-0.19.1.zip`, about 24 MB) from the
-[**editor-0.19.1**](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1) release,
+The command downloads the editor (`wordcraft-editor-0.19.1-2.zip`, about 24 MB) from the
+[**editor-0.19.1-2**](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1-2) release,
 checks that it is exactly the published file (SHA-256) and installs it in `public/wordcraft`. Then it
 downloads the official reader into `public/wordcraft-lector`.
 
 <details>
 <summary>Other ways to get the editor</summary>
 
-- **Offline, or if the download fails:** download `wordcraft-editor-0.19.1.zip` from the
-  [release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1) and leave it, zipped,
+- **Offline, or if the download fails:** download `wordcraft-editor-0.19.1-2.zip` from the
+  [release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1-2) and leave it, zipped,
   in **Downloads** or in the app's folder. `npm run preparar` uses it instead of downloading it.
-- **Zip in another folder:** `node scripts/install-editor.mjs --zip "D:\path\wordcraft-editor-0.19.1.zip"`.
+- **Zip in another folder:** `node scripts/install-editor.mjs --zip "D:\path\wordcraft-editor-0.19.1-2.zip"`.
 - **Build it yourself:** `npm run wordcraft:build` (needs Rust and takes about 30 minutes the first
   time; see [`wordcraft/README.md`](wordcraft/README.md), in Spanish).
 
@@ -202,7 +202,8 @@ Windows. To remove both: `npm run quitar-accesos`.
   - Chrome: `chrome://settings/system` → **Use graphics acceleration when available**.
   - Edge: `edge://settings/system` → **Use graphics acceleration when available**.
 - **Fonts.** The editor uses the fonts installed on your PC. New documents are set in **Aptos** (Word's
-  current font). If you don't have it, a red triangle appears in the font box, along with the
+  current font). If you have Word (Microsoft 365), the app picks it up from Office's fonts by itself
+  and there is nothing to do. If you don't have it, a red triangle appears in the font box, along with the
   *Get the Missing Fonts* notice. Install it for free from
   [Microsoft](https://www.microsoft.com/download/details.aspx?id=106087): unzip it, select the `.ttf`
   files and choose **right-click → Install for all users**. Then reload the app.
@@ -238,7 +239,7 @@ Keys go **only** in `.env.local`, or in the **Conexiones** screen. Never commit 
 |---|---|
 | `node` or `npm` *is not recognized as a command* | Install Node.js and open a **new** terminal (the one that was open doesn't see the installation). |
 | PowerShell: *running scripts is disabled on this system* | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and answer **Y**. You can also type `npm.cmd` instead of `npm`. |
-| `npm run preparar` says it couldn't download the editor | Check your connection, or download `wordcraft-editor-0.19.1.zip` from the [release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1), leave it zipped in Downloads and run the command again. |
+| `npm run preparar` says it couldn't download the editor | Check your connection, or download `wordcraft-editor-0.19.1-2.zip` from the [release](https://github.com/pantuflonn/mi-espacio/releases/tag/editor-0.19.1-2), leave it zipped in Downloads and run the command again. |
 | *El archivo no coincide con el publicado* (the file doesn't match) | The download was cut off or it is another file: download it again. |
 | The app asks you to sign in or shows a settings problem | Check that `.env.local` exists with `STORAGE_MODE=local` (and isn't named `.env.local.txt`). |
 | *El puerto 3000 está ocupado* (port 3000 is in use) | Another program is using that port, sometimes a terminal running `npm run dev`: close it. |

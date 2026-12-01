@@ -1,5 +1,5 @@
-// Installs the editor (WordCraft with this app's patch: autosave, live theme, read-only documents,
-// Spanish spelling) into public/wordcraft, from the build published in this repository's Releases.
+// Installs the editor (WordCraft with this app's patches: autosave, live theme, read-only documents,
+// Spanish spelling, no Discord button) into public/wordcraft, from the build published in this repository's Releases.
 // Building it yourself needs Rust and about half an hour (npm run wordcraft:build); this takes a minute.
 //
 //   npm run wordcraft:editor                          uses wordcraft-editor-<version>.zip if it is in this
@@ -21,10 +21,11 @@ import { unzipSync } from "fflate";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEST = path.join(ROOT, "public", "wordcraft");
 const REPO = "pantuflonn/mi-espacio";
+// 0.19.1-2 (1-dic): WordCraft 0.19.1 with patches 0001 and 0003 (no Discord button inside the app).
 const PINNED = {
-  version: "0.19.1",
-  tag: "editor-0.19.1",
-  sha256: "ceffe96620992ef51a2cb0a402b38d79f2d7bc5bcf830c19c38d2d77fb28e4c8",
+  version: "0.19.1-2",
+  tag: "editor-0.19.1-2",
+  sha256: "94797d5f585671d38ef9bcc6c7d27edb957b271d4ab78c6986936782e56bd0f7",
 };
 const FILE = `wordcraft-editor-${PINNED.version}.zip`;
 const PAGE = `https://github.com/${REPO}/releases/tag/${PINNED.tag}`;

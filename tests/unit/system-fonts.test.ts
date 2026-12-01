@@ -71,6 +71,18 @@ test("a broken font reads as no names, without throwing", async () => {
   assert.deepEqual(fontNames(bad), { family: [], typographic: [] });
 });
 
+test("Office's fonts only fill in families Windows doesn't have", async () => {
+  const { addMissingFamilies } = await import("../../src/server/system-fonts");
+  const installed = new Map([["calibri", ["C:/Windows/Fonts/calibri.ttf"]]]);
+  const office = new Map([
+    ["calibri", ["C:/cloud/Calibri/1.ttf"]],
+    ["aptos", ["C:/cloud/Aptos/1.ttf", "C:/cloud/Aptos/2.ttf"]],
+  ]);
+  const merged = addMissingFamilies(installed, office);
+  assert.deepEqual(merged.get("calibri"), ["C:/Windows/Fonts/calibri.ttf"], "the installed font wins");
+  assert.deepEqual(merged.get("aptos"), ["C:/cloud/Aptos/1.ttf", "C:/cloud/Aptos/2.ttf"], "Office's Aptos fills the gap");
+});
+
 test("font names from the browser are cleaned", async () => {
   const { cleanFamily } = await import("../../src/server/system-fonts");
   assert.equal(cleanFamily("  Aptos "), "Aptos");

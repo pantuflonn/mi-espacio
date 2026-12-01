@@ -10,6 +10,12 @@ import { config } from "./config";
  * families a document is missing (`font.missing`) and this module finds their files by the names
  * inside them (the `name` table), so `font.add` can install them. Files are only ever looked up in
  * the system font folders; the browser never names a path.
+ *
+ * On Windows, Microsoft Office's own fonts count too: Office downloads the fonts its documents use
+ * ("cloud fonts": Aptos, Word's default, among them) into the user's profile instead of installing
+ * them in Windows, so a PC with Word can have Aptos without Windows listing it. They are used only
+ * for families Windows doesn't have, and only on this PC (the server hands them to the editor
+ * running in this same computer's browser).
  */
 
 /** Largest font file handed to the editor (WordCraft accepts up to 50 MB). */
@@ -35,6 +41,22 @@ function fontDirs(): string[] {
   }
   if (process.platform === "darwin") return ["/System/Library/Fonts", "/Library/Fonts", path.join(home, "Library", "Fonts")];
   return ["/usr/share/fonts", "/usr/local/share/fonts", path.join(home, ".local", "share", "fonts"), path.join(home, ".fonts")];
+}
+
+/** Microsoft Office's cloud fonts (Windows): `%LOCALAPPDATA%\Microsoft\FontCache\<n>\CloudFonts\<family>\*.ttf`. */
+function officeCloudFontDirs(): string[] {
+  if (process.platform !== "win32") return [];
+  const local = process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local");
+  const cache = path.join(local, "Microsoft", "FontCache");
+  try {
+    return fs
+      .readdirSync(cache, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => path.join(cache, e.name, "CloudFonts"))
+      .filter((dir) => fs.existsSync(dir));
+  } catch {
+    return [];
+  }
 }
 
 export type FontNames = { family: string[]; typographic: string[] };
@@ -152,17 +174,33 @@ function listFontFiles(dir: string, depth = 0, out: string[] = []): string[] {
   return out;
 }
 
-function scan(): Index {
+function scanDirs(dirs: string[]): Omit<Index, "at"> {
   const byFamily = new Map<string, string[]>();
   const byTypographic = new Map<string, string[]>();
-  for (const dir of fontDirs()) {
+  for (const dir of dirs) {
     for (const file of listFontFiles(dir)) {
       const names = readNames(file);
       for (const n of names.family) add(byFamily, n, file);
       for (const n of names.typographic) add(byTypographic, n, file);
     }
   }
-  return { byFamily, byTypographic, at: Date.now() };
+  return { byFamily, byTypographic };
+}
+
+/** Adds to `base` the families of `extra` it doesn't have; a family `base` has keeps only its own files. */
+export function addMissingFamilies(base: Map<string, string[]>, extra: Map<string, string[]>): Map<string, string[]> {
+  for (const [key, files] of extra) if (!base.has(key)) base.set(key, files);
+  return base;
+}
+
+function scan(): Index {
+  const installed = scanDirs(fontDirs());
+  const office = scanDirs(officeCloudFontDirs());
+  return {
+    byFamily: addMissingFamilies(installed.byFamily, office.byFamily),
+    byTypographic: addMissingFamilies(installed.byTypographic, office.byTypographic),
+    at: Date.now(),
+  };
 }
 
 /** Word's family name first ("Calibri" → its four faces), else the typographic family. */
