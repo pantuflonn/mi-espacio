@@ -106,8 +106,23 @@ async function prepararServidor() {
         : `El puerto ${puerto} está ocupado por otro programa. Cerralo y volvé a abrir ${NOMBRE}.`,
     );
   }
+  await esperarInstalacion();
   arrancarServidor(ajustes);
   await esperarYAbrir();
+}
+
+/**
+ * Justo después de cerrar la app con una actualización descargada, el instalador sigue copiando
+ * archivos unos segundos: si se abre en ese momento, se espera a que termine.
+ */
+async function esperarInstalacion() {
+  const archivo = rutaServidor();
+  const necesarios = [archivo, path.join(path.dirname(archivo), "node_modules", "next", "package.json")];
+  const limite = Date.now() + 120_000;
+  while (!necesarios.every((f) => fs.existsSync(f))) {
+    if (Date.now() > limite) throw new Error(`Falta parte de ${NOMBRE}. Volvé a instalarla desde https://miiseik.pages.dev`);
+    await esperar(1000);
+  }
 }
 
 /** APP_URL de los ajustes; la primera vez, el primer puerto libre desde 47100, que queda guardado. */
@@ -164,11 +179,13 @@ function arrancarServidor(ajustes) {
     salida.write(`[${ahoraTexto()}] el servidor se cerró (código ${codigo})\n`);
     if (saliendo) return;
     const ahora = Date.now();
-    reinicios = reinicios.filter((t) => ahora - t < 60_000);
-    if (reinicios.length >= 5) {
+    reinicios = reinicios.filter((t) => ahora - t < 120_000);
+    if (reinicios.length >= 6) {
       mostrarError("El servidor de la app se cerró varias veces seguidas.");
       return;
     }
+    // 1, 2, 4, 8, 16 y 32 s: da tiempo, por ejemplo, a que termine de instalarse una actualización.
+    const espera = 1000 * 2 ** reinicios.length;
     reinicios.push(ahora);
     setTimeout(() => {
       if (saliendo) return;
@@ -178,7 +195,7 @@ function arrancarServidor(ajustes) {
       } catch (e) {
         mostrarError(e.message);
       }
-    }, 800);
+    }, espera);
   });
 }
 
