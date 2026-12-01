@@ -11,6 +11,9 @@ The interface is in Spanish.
 
 > © 2026 pantuflonn · All rights reserved (see [License](#license)).
 
+> **Just want to use it?** Get the Windows app at **https://miiseik.pages.dev**: it installs with one
+> click and updates itself. What follows is for running it from the source code.
+
 ---
 
 ## Contents

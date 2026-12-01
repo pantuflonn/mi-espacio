@@ -14,3 +14,10 @@ respaldo/
 Claude outputs/
 # El editor compilado se descarga del Release (npm run wordcraft:editor)
 wordcraft-editor-*.zip
+
+# app de escritorio (scripts/escritorio.mjs)
+/.next-escritorio/
+/dist-escritorio/
+/escritorio/node_modules/
+/escritorio/marca.json
+/escritorio/icono.ico

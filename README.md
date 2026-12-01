@@ -10,6 +10,9 @@ Google Drive.
 
 > © 2026 pantuflonn · Todos los derechos reservados (ver [Licencia](#licencia)).
 
+> **¿Solo querés usarla?** Bajá la app para Windows desde **https://miiseik.pages.dev**: se instala
+> con un clic y se actualiza sola. Lo que sigue es para correrla desde el código.
+
 ---
 
 ## Índice
@@ -271,6 +274,22 @@ npm run test:e2e
 Lo mejor es correrlas contra una copia aparte, con otro puerto y otra carpeta de datos. El detalle
 está en [`docs/PRUEBAS.md`](docs/PRUEBAS.md).
 
+### App de escritorio (Electron)
+
+La app para Windows es el mismo servidor en modo *standalone*, dentro de una ventana propia
+(`escritorio/main.js`). Sus datos quedan en `%APPDATA%\Miiseik\datos` y sus ajustes (lo que acá va
+en `.env.local`) en `%APPDATA%\Miiseik\ajustes.env`.
+
+```powershell
+npm run escritorio              # arma el servidor y abre la app con datos de prueba (perfil temporal)
+npm run escritorio:instalador   # arma el instalador en dist-escritorio/
+```
+
+Para publicar una versión nueva se sube una etiqueta (`v0.2.1`, `v0.3.0`…): GitHub Actions
+(`.github/workflows/escritorio.yml`) corre las pruebas, arma el instalador y crea el Release. La app
+instalada se actualiza sola desde ahí, y la página de descarga (`sitio/`, publicada con
+`npm run pagina:publicar`) apunta al instalador más nuevo.
+
 ## Estructura del proyecto
 
 ```
@@ -278,7 +297,9 @@ src/app/              páginas (Next.js App Router) y API (src/app/api/**/route.
 src/server/           lógica del servidor: carpetas y documentos, guardado y versiones, cuentas,
                       perfiles, conexiones, fuentes de la PC, SQLite
 src/client/           interfaz (React); editor/ es el puente con WordCraft y la cola de guardado
-scripts/              iniciar y detener, accesos directos, instalar el editor y el lector
+scripts/              iniciar y detener, accesos directos, instalar el editor y el lector, armar la app
+escritorio/           la ventana de la app de escritorio (Electron)
+sitio/                la página de descarga (Cloudflare Pages: miiseik.pages.dev)
 wordcraft/            parche del editor, compilación y diccionarios de español
 docs/                 arquitectura, Google, conexiones, lectura, pruebas, limitaciones
 tests/                pruebas unitarias y en navegador; Google, Discord y Steam simulados

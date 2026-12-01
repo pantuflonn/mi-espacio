@@ -32,6 +32,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // NEXT_DIST_DIR: build a test copy in another folder while the everyday app keeps running from .next.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
+  // The desktop app (scripts/escritorio.mjs) ships the server on its own: a minimal server.js with
+  // only the files it needs, run by Electron. The everyday `next start` build stays as it is.
+  ...(process.env.MI_ESPACIO_STANDALONE === "1" ? { output: "standalone" as const } : {}),
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

@@ -113,9 +113,13 @@ function restartToApply(what: string): boolean {
   return supervised;
 }
 
-/** Sets these keys in `.env.local`, replacing their lines or adding them at the end. */
+/**
+ * Sets these keys in `.env.local`, replacing their lines or adding them at the end. The desktop app
+ * keeps its settings elsewhere (MI_ESPACIO_ENV_FILE, in the user's data folder): the program's own
+ * folder may be read-only, and it is replaced on every update.
+ */
 function writeEnvLocal(values: Record<string, string>) {
-  const file = path.join(/* turbopackIgnore: true */ process.cwd(), ".env.local");
+  const file = process.env.MI_ESPACIO_ENV_FILE || path.join(/* turbopackIgnore: true */ process.cwd(), ".env.local");
   let text = "";
   try {
     text = fs.readFileSync(file, "utf8");

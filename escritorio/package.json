@@ -1,0 +1,13 @@
+{
+  "name": "miiseik",
+  "productName": "Miiseik",
+  "version": "0.2.0",
+  "description": "Tu espacio para escribir y guardar apuntes",
+  "author": "pantuflonn",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  }
+}

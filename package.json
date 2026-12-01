@@ -23,7 +23,11 @@
     "wordcraft:editor": "node scripts/install-editor.mjs",
     "wordcraft:lector": "node scripts/install-reader.mjs",
     "preparar": "node scripts/install-editor.mjs && node scripts/install-reader.mjs",
-    "genkey": "node -e \"console.log(require('crypto').randomBytes(32).toString('base64'))\""
+    "genkey": "node -e \"console.log(require('crypto').randomBytes(32).toString('base64'))\"",
+    "escritorio": "node scripts/escritorio.mjs --abrir",
+    "escritorio:instalador": "node scripts/escritorio.mjs --instalador",
+    "escritorio:publicar": "node scripts/escritorio.mjs --instalador --publicar",
+    "pagina:publicar": "npx --yes wrangler@4 pages deploy sitio --project-name miiseik --branch main --commit-dirty=true"
   },
   "engines": {
     "node": ">=22.13"
@@ -39,6 +43,8 @@
     "@types/node": "^22.20.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
     "playwright-core": "^1.63.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"

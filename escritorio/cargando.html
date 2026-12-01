@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Miiseik</title>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --fg: #1a1a1a; --muted: #5f5f5f; --brand: #1b2a4a; --on-brand: #ffffff; --line: #e6e6e6; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1b1b1d; --fg: #ececee; --muted: #a6a6ad; --brand: #8fa8d6; --on-brand: #0f1a30; --line: #2f2f33; } }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 15px/1.5 "Source Sans 3", "Segoe UI", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+  main { width: min(560px, calc(100vw - 64px)); }
+  .nombre { margin: 0; font: 600 44px/1 "Source Serif 4", Georgia, "Times New Roman", serif; letter-spacing: -.02em; color: var(--brand); }
+  .estado { margin: 18px 0 0; color: var(--muted); }
+  .barra { height: 3px; margin-top: 22px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .barra::before { content: ""; display: block; width: 32%; height: 100%; border-radius: 2px; background: var(--brand); animation: ir 1.3s cubic-bezier(.45, 0, .25, 1) infinite; }
+  @keyframes ir { from { transform: translateX(-100%); } to { transform: translateX(320%); } }
+  @media (prefers-reduced-motion: reduce) { .barra::before { animation: none; width: 100%; opacity: .35; } }
+  .error h1 { margin: 26px 0 8px; font: 600 22px/1.25 "Source Serif 4", Georgia, serif; }
+  .error p { margin: 0 0 12px; -webkit-user-select: text; user-select: text; }
+  .error .registros { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  button { margin-top: 10px; padding: 8px 18px; border: 1px solid var(--brand); border-radius: 6px; background: var(--brand); color: var(--on-brand); font: 600 15px/1.2 inherit; font-family: inherit; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <p class="nombre" id="nombre">Miiseik</p>
+  <div id="cargando">
+    <p class="estado">Abriendo…</p>
+    <div class="barra" aria-hidden="true"></div>
+  </div>
+  <div class="error" id="error" hidden>
+    <h1 id="titulo">No se pudo abrir</h1>
+    <p id="mensaje"></p>
+    <p class="registros" id="registros"></p>
+    <button type="button" id="reintentar">Reintentar</button>
+  </div>
+</main>
+<script>
+  const q = new URLSearchParams(location.search);
+  const nombre = q.get("nombre") || "Miiseik";
+  document.title = nombre;
+  document.getElementById("nombre").textContent = nombre;
+  const error = q.get("error");
+  if (error) {
+    document.getElementById("cargando").hidden = true;
+    document.getElementById("error").hidden = false;
+    document.getElementById("titulo").textContent = `No se pudo abrir ${nombre}`;
+    document.getElementById("mensaje").textContent = error;
+    const reg = q.get("registros");
+    if (reg) document.getElementById("registros").textContent = `Los detalles quedan en ${reg}`;
+    // La ventana de la app intercepta esta dirección y vuelve a intentarlo (escritorio/main.js).
+    document.getElementById("reintentar").addEventListener("click", () => {
+      location.href = "cargando.html?reintentar=1";
+    });
+  }
+</script>
+</body>
+</html>

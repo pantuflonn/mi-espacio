@@ -122,10 +122,17 @@ export function upsertUser(email: string, name: string, picture: string | null):
 
 const LOCAL_EMAIL = "local@localhost";
 
-/** Local mode without accounts: the one person using this PC. */
+/**
+ * Local mode without accounts: the one person using this PC. When accounts were used before and
+ * then turned off (the desktop app opens directly), the PC's only account is that person: their
+ * documents stay theirs instead of starting over as an empty "Usuario local".
+ */
 export function localUser(): User {
   const row = db().prepare("SELECT id, email, name, picture FROM users WHERE email = ?").get(LOCAL_EMAIL) as User | undefined;
-  return row ? plainUser(row) : upsertUser(LOCAL_EMAIL, "Usuario local", null);
+  if (row) return plainUser(row);
+  const accounts = db().prepare("SELECT id, email, name, picture FROM users LIMIT 2").all() as unknown as User[];
+  if (accounts.length === 1) return plainUser(accounts[0]);
+  return upsertUser(LOCAL_EMAIL, "Usuario local", null);
 }
 
 /** A plain object (database rows have no prototype, and pages can't receive those). */

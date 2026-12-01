@@ -1,0 +1,47 @@
+# Arma el instalador de la app de escritorio y lo publica como Release, al subir una etiqueta de
+# versión (por ejemplo v0.2.0). La app instalada se actualiza sola desde ese Release, y la página
+# de descarga (sitio/) apunta al instalador más nuevo.
+name: App de escritorio
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: escritorio-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Dependencias
+        run: npm ci --no-audit --no-fund
+
+      - name: Pruebas
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Editor y lector de WordCraft
+        run: npm run preparar
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Servidor, instalador y Release
+        run: node scripts/escritorio.mjs --instalador --publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MI_ESPACIO_VERSION: ${{ github.ref_name }}
