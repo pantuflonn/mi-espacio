@@ -4,7 +4,7 @@
 //   npm run local                the same, forcing local mode (no Google)
 //   npm run detener              stop it
 //   npm run estado               is it running?
-//   npm run instalar-accesos     Windows: "Mi espacio" icon on the desktop + start with Windows
+//   npm run instalar-accesos     Windows: the app's icon on the desktop + start with Windows
 //   npm run quitar-accesos       remove both
 //
 // On Windows the app opens in its own window of the default browser (Brave, Chrome or Edge), without
@@ -25,6 +25,16 @@ const PID_FILE = path.join(ROOT, "data", "server.pid");
 const LOG_FILE = path.join(ROOT, "data", "logs", "server.log");
 const args = new Set(process.argv.slice(2));
 const isWin = process.platform === "win32";
+
+/** The app's visible name, from the one place it is written (src/shared/brand.json). */
+function appName() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, "src", "shared", "brand.json"), "utf8")).name || "Miiseik";
+  } catch {
+    return "Miiseik";
+  }
+}
+const APP_NAME = appName();
 
 async function health() {
   try {
@@ -114,7 +124,7 @@ function tailLog(lines = 25) {
 
 async function start({ open }) {
   if (await health()) {
-    console.log(`Mi espacio ya está funcionando en ${URL_APP}`);
+    console.log(`${APP_NAME} ya está funcionando en ${URL_APP}`);
     if (open) openBrowser();
     return;
   }
@@ -127,10 +137,10 @@ async function start({ open }) {
       process.exit(1);
     }
     startSupervisor();
-    console.log("Iniciando Mi espacio en segundo plano…");
+    console.log(`Iniciando ${APP_NAME} en segundo plano…`);
     if (!open) return; // al entrar a Windows: no hace falta esperar
   } else {
-    console.log("Mi espacio se está iniciando…");
+    console.log(`${APP_NAME} se está iniciando…`);
   }
   console.log("(La primera vez, o después de cambiar el código, se compila: puede tardar un par de minutos.)");
   const deadline = Date.now() + 15 * 60_000;
@@ -152,7 +162,7 @@ async function start({ open }) {
 function stop() {
   const pid = supervisorPid();
   if (!pid) {
-    console.log("Mi espacio no estaba funcionando.");
+    console.log(`${APP_NAME} no estaba funcionando.`);
     return;
   }
   try {
@@ -166,7 +176,7 @@ function stop() {
   try {
     fs.rmSync(PID_FILE, { force: true });
   } catch {}
-  console.log("Mi espacio se detuvo.");
+  console.log(`${APP_NAME} se detuvo.`);
 }
 
 async function status() {
@@ -180,43 +190,67 @@ function powershell(script) {
   execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], { stdio: "inherit" });
 }
 
+/** A value inside a PowerShell '…' string. */
+const ps = (s) => String(s).replace(/'/g, "''");
+
+/**
+ * PowerShell that deletes this app's shortcuts from the desktop and from «Inicio de Windows»,
+ * whatever their name: the ones that run this same scripts/launch.mjs. So renaming the app (or
+ * reinstalling) never leaves an old icon behind.
+ */
+function removeOursPs() {
+  const script = ps(path.join(ROOT, "scripts", "launch.mjs"));
+  return `
+    $ws = New-Object -ComObject WScript.Shell
+    foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Startup'))) {
+      Get-ChildItem -LiteralPath $dir -Filter '*.lnk' -ErrorAction SilentlyContinue | ForEach-Object {
+        $l = $ws.CreateShortcut($_.FullName)
+        if ($l.Arguments -and $l.Arguments.Contains('${script}')) { Remove-Item -LiteralPath $_.FullName -ErrorAction SilentlyContinue }
+      }
+    }
+  `;
+}
+
 function installShortcuts() {
   if (!isWin) {
     console.log("Los accesos directos automáticos son para Windows. En otros sistemas usá: npm run iniciar");
     return;
   }
-  const node = process.execPath.replace(/'/g, "''");
-  const script = path.join(ROOT, "scripts", "launch.mjs").replace(/'/g, "''");
-  const root = ROOT.replace(/'/g, "''");
+  const node = ps(process.execPath);
+  const script = ps(path.join(ROOT, "scripts", "launch.mjs"));
+  const root = ps(ROOT);
+  const name = ps(APP_NAME);
+  const ico = path.join(ROOT, "public", "icons", "app.ico");
+  const icon = fs.existsSync(ico) ? `'${ps(ico)},0'` : `"$env:SystemRoot\\System32\\shell32.dll,1"`;
   const mode = args.has("--local") ? " --local" : "";
   powershell(`
-    $ws = New-Object -ComObject WScript.Shell
+    ${removeOursPs()}
     $desk = [Environment]::GetFolderPath('Desktop')
     $startup = [Environment]::GetFolderPath('Startup')
-    $s = $ws.CreateShortcut((Join-Path $desk 'Mi espacio.lnk'))
+    $s = $ws.CreateShortcut((Join-Path $desk '${name}.lnk'))
     $s.TargetPath = '${node}'
     $s.Arguments = '"${script}"${mode}'
     $s.WorkingDirectory = '${root}'
     $s.WindowStyle = 7
-    $s.IconLocation = "$env:SystemRoot\\System32\\shell32.dll,1"
-    $s.Description = 'Abre Mi espacio (y lo inicia si hace falta)'
+    $s.IconLocation = ${icon}
+    $s.Description = 'Abre ${name} (y lo inicia si hace falta)'
     $s.Save()
-    $b = $ws.CreateShortcut((Join-Path $startup 'Mi espacio (servidor).lnk'))
+    $b = $ws.CreateShortcut((Join-Path $startup '${name} (servidor).lnk'))
     $b.TargetPath = '${node}'
     $b.Arguments = '"${script}" --background${mode}'
     $b.WorkingDirectory = '${root}'
     $b.WindowStyle = 7
-    $b.Description = 'Inicia el servidor de Mi espacio al entrar a Windows'
+    $b.IconLocation = ${icon}
+    $b.Description = 'Inicia el servidor de ${name} al entrar a Windows'
     $b.Save()
-    Write-Host "Listo: icono 'Mi espacio' en el escritorio, y el servidor arranca solo al entrar a Windows."
+    Write-Host 'Listo: icono ''${name}'' en el escritorio, y el servidor arranca solo al entrar a Windows.'
   `);
 }
 
 function removeShortcuts() {
   if (!isWin) return;
   powershell(`
-    Remove-Item -ErrorAction SilentlyContinue (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Mi espacio.lnk')
-    Remove-Item -ErrorAction SilentlyContinue (Join-Path ([Environment]::GetFolderPath('Startup')) 'Mi espacio (servidor).lnk')
+    ${removeOursPs()}
     Write-Host 'Accesos directos quitados.'
   `);
 }

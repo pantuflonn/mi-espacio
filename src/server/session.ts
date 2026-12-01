@@ -2,6 +2,7 @@ import { config, loginMode } from "./config";
 import { db, now, transaction } from "./db";
 import { randomId, sha256 } from "./crypto";
 import { HttpError } from "./http";
+import { APP_NAME } from "@/shared/brand";
 
 export const SESSION_COOKIE = config.secureCookies ? "__Host-ws_session" : "ws_session";
 
@@ -185,7 +186,7 @@ export function signInWithIdentity(provider: "google", claims: IdentityClaims): 
     }
     const suspended = db().prepare("SELECT suspended_at FROM users WHERE id = ?").get(userId) as { suspended_at: number | null } | undefined;
     if (suspended?.suspended_at) {
-      throw new HttpError(403, "suspended", "Esta cuenta está suspendida. Si creés que es un error, hablá con quien administra Mi espacio.");
+      throw new HttpError(403, "suspended", `Esta cuenta está suspendida. Si creés que es un error, hablá con quien administra ${APP_NAME}.`);
     }
     db().prepare("UPDATE users SET email = ?, name = ?, picture = ?, last_login_at = ? WHERE id = ?").run(email, claims.name ?? email, claims.picture, t, userId);
     db().prepare("UPDATE identities SET email = ?, last_login_at = ? WHERE provider = ? AND subject = ?").run(email, t, provider, claims.subject);

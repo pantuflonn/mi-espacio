@@ -104,5 +104,5 @@ for (const name of names) {
 }
 fs.rmSync(DEST, { recursive: true, force: true });
 fs.renameSync(tmp, DEST);
-console.log(`Editor WordCraft ${PINNED.version} (con el parche de Mi espacio) instalado en public/wordcraft (${names.length} archivos).`);
+console.log(`Editor WordCraft ${PINNED.version} (con el parche de la app) instalado en public/wordcraft (${names.length} archivos).`);
 console.log("Si la app ya estaba funcionando, reiniciala para servirlo (npm run detener, npm run iniciar).");

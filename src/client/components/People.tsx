@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { FollowRequestDTO, PersonDTO, ReportReason } from "@/shared/types";
 import { api, errorMessage } from "../api";
 import { Modal } from "./Modal";
+import { APP_NAME } from "@/shared/brand";
 import { Avatar } from "./Profile";
 import { useToast } from "./Toasts";
 
@@ -226,7 +227,7 @@ export function ReportDialog({
         </>
       }
     >
-      <p className="settings__note" style={{ marginTop: 0 }}>El reporte le llega a quien administra Mi espacio. {name} no se entera de que lo reportaste.</p>
+      <p className="settings__note" style={{ marginTop: 0 }}>El reporte le llega a quien administra {APP_NAME}. {name} no se entera de que lo reportaste.</p>
       <fieldset className="report-reasons">
         <legend className="visually-hidden">Motivo</legend>
         {REPORT_REASONS.map((r) => (

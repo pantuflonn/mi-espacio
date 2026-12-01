@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { SessionDTO } from "@/shared/types";
 import { api, errorMessage } from "../api";
+import { APP_NAME } from "@/shared/brand";
 import { prepareCover } from "../image";
 import { Avatar } from "./Profile";
 
@@ -66,7 +67,7 @@ function SetupForm({ session }: { session: SessionDTO }) {
   return (
     <main className="login">
       <form className="login__box setup-profile" onSubmit={submit} style={{ width: "min(520px, 100%)" }}>
-        <h1>Tu perfil en Mi espacio</h1>
+        <h1>Tu perfil en {APP_NAME}</h1>
         <p>Elegí cómo te ven los demás. No usamos el nombre ni la foto de tu cuenta de Google, y lo que pongas acá no cambia nada en Google.</p>
         {error && <div className="notice notice--error">{error}</div>}
         <div className="setup-profile__photo">
@@ -103,7 +104,7 @@ function SetupForm({ session }: { session: SessionDTO }) {
           <small className="field__hint field__hint--left">Único: así te encuentran. Letras sin tilde, números, punto y guion bajo.</small>
         </label>
         <button type="submit" className="btn btn--primary btn--google" disabled={busy || !name.trim() || username.length < 3}>
-          {busy ? "Guardando…" : "Entrar a Mi espacio"}
+          {busy ? "Guardando…" : `Entrar a ${APP_NAME}`}
         </button>
         <p style={{ fontSize: 13, marginBottom: 0 }}>Podés cambiar todo después desde tu perfil.</p>
         <input

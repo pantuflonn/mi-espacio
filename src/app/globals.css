@@ -1,7 +1,8 @@
 /*
  * Functional base styles. Identity (25-nov): neutral greys everywhere, and one navy blue (--brand)
- * used only where you act: the «Mi espacio» wordmark (serif), the primary button, the current
- * sidebar item, the sidebar grip and the focus ring. System font, plain borders. Layout follows the reference sketch:
+ * used only where you act: the app's name (serif), the primary button, the current
+ * sidebar item, the sidebar grip and the focus ring. Type (1-dic): Source Sans 3 for the interface and
+ * Source Serif 4 for the name and the page titles (src/app/fonts.ts). Plain borders. Layout follows the reference sketch:
  * sidebar + top bar with search; Home with "Carpetas" and "Recientes"; folder view with its
  * name and a grid of documents with covers.
  */
@@ -78,7 +79,9 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; color: var(--fg); background: var(--bg); }
+body { font-family: var(--font-sans, system-ui), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; color: var(--fg); background: var(--bg); }
+/* Page titles in the serif, like the app's name; section titles stay in the interface's font. */
+h1 { font-family: var(--font-serif, Georgia), Georgia, "Times New Roman", serif; font-weight: 600; letter-spacing: -.005em; }
 a { color: inherit; }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -92,7 +95,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .shell--editor .sidebar, .shell--editor .topbar { display: none; }
 .shell--editor .main { grid-column: 1 / -1; grid-row: 1; overflow: hidden; }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
-.topbar__brand { font-family: Georgia, "Times New Roman", serif; font-size: 18px; font-weight: 600; letter-spacing: .01em; color: var(--brand); text-decoration: none; white-space: nowrap; min-width: calc(var(--sidebar-w) - 16px); }
+.topbar__brand { font-family: var(--font-serif, Georgia), Georgia, "Times New Roman", serif; font-size: 19px; font-weight: 600; letter-spacing: .01em; color: var(--brand); text-decoration: none; white-space: nowrap; min-width: calc(var(--sidebar-w) - 16px); }
 .topbar__search { flex: 1; max-width: 560px; display: flex; gap: 6px; }
 .topbar__search input { flex: 1; min-width: 0; }
 .topbar__right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
@@ -174,6 +177,8 @@ label.field span { font-size: 13px; color: var(--fg-muted); }
 .section { margin-bottom: 32px; }
 .section__head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .section__head h1, .section__head h2 { margin: 0; font-size: 20px; }
+/* Inicio: «Recientes» goes with «Carpetas», in the titles' serif. */
+.section__head h2 { font-family: var(--font-serif, Georgia), Georgia, "Times New Roman", serif; font-weight: 600; }
 .section__tools { display: flex; gap: 8px; align-items: center; margin-left: auto; flex-wrap: wrap; }
 .grid { --card-min: 150px; --grid-gap: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr)); gap: var(--grid-gap); }
 /* Home's folders: one row. The cards keep the size the grid would give them (--row-cols, measured
@@ -469,7 +474,7 @@ dialog.modal:has(.setup-steps) { width: min(640px, calc(100vw - 32px)); }
 .fav-cover:hover, .fav-cover:focus-visible { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0, 0, 0, .18); }
 .fav-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fav-cover__blank { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 14px; box-sizing: border-box; text-align: center; background: linear-gradient(160deg, var(--bg-hover), var(--bg-muted)); }
-.fav-cover__title { font-family: Georgia, "Times New Roman", serif; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; color: var(--fg); }
+.fav-cover__title { font-family: var(--font-serif, Georgia), Georgia, "Times New Roman", serif; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; color: var(--fg); }
 .fav-info { display: flex; flex-direction: column; min-width: 0; }
 .fav-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fav-meta { font-size: 12px; color: var(--fg-muted); }

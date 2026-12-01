@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { SessionDTO } from "@/shared/types";
+import { APP_NAME } from "@/shared/brand";
 import { api, errorMessage } from "../api";
 import {
   allowFolder,
@@ -103,7 +104,7 @@ function DeviceFolder({ userId, children }: { userId: string; children: ReactNod
     const s = deviceSupport();
     setSupport(s);
     if (!s.worker) {
-      setPhase({ kind: "error", message: "Este navegador no permite guardar documentos en la PC (no tiene service workers). Abrí Mi espacio con Chrome o Edge." });
+      setPhase({ kind: "error", message: `Este navegador no permite guardar documentos en la PC (no tiene service workers). Abrí ${APP_NAME} con Chrome o Edge.` });
       return;
     }
     const state = await rootState(userId);
@@ -143,7 +144,7 @@ function DeviceFolder({ userId, children }: { userId: string; children: ReactNod
   if (phase.kind === "ready") return <>{children}</>;
   if (phase.kind === "checking") {
     return (
-      <Screen title="Mi espacio">
+      <Screen title={APP_NAME}>
         <p>Abriendo tu carpeta…</p>
       </Screen>
     );
@@ -159,7 +160,7 @@ function DeviceFolder({ userId, children }: { userId: string; children: ReactNod
   const at = phase.at;
   if (at.state === "needs-permission") {
     return (
-      <Screen title="Abrí tu carpeta de Mi espacio">
+      <Screen title="Abrí tu carpeta «Mi espacio»">
         <p>
           Tus documentos están en <strong>{at.root.label}</strong>, en esta PC. El navegador necesita tu permiso para abrirla cada vez que vuelve a entrar (podés elegir «Permitir en cada visita»
           para que no pregunte más).
@@ -186,7 +187,7 @@ function DeviceFolder({ userId, children }: { userId: string; children: ReactNod
         </p>
       ) : (
         <p>
-          Tus carpetas y documentos se guardan en tu computadora, en una carpeta «Mi espacio» dentro de la que elijas (por ejemplo, Documentos). Si ya usaste Mi espacio en esta PC, elegí esa misma
+          Tus carpetas y documentos se guardan en tu computadora, en una carpeta «Mi espacio» dentro de la que elijas (por ejemplo, Documentos). Si ya usaste {APP_NAME} en esta PC, elegí esa misma
           carpeta y aparecen tus documentos.
         </p>
       )}

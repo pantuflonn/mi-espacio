@@ -1,6 +1,7 @@
 import { decryptSecret, encryptSecret, randomId } from "../crypto";
 import { db, now } from "../db";
 import { HttpError } from "../http";
+import { APP_NAME } from "@/shared/brand";
 
 /**
  * Stored links to external services other than Google (Discord, Steam…): one row per user and
@@ -71,7 +72,7 @@ export interface ConnectionInput {
  */
 export function saveConnection(userId: string, provider: string, input: ConnectionInput) {
   const other = db().prepare("SELECT user_id FROM connections WHERE provider = ? AND account_id = ? AND user_id != ?").get(provider, input.accountId, userId);
-  if (other) throw new HttpError(409, "account_taken", "Esa cuenta ya está vinculada a otro usuario de Mi espacio.");
+  if (other) throw new HttpError(409, "account_taken", `Esa cuenta ya está vinculada a otro usuario de ${APP_NAME}.`);
   const t = now();
   const existing = db().prepare("SELECT connected_at, refresh_token_enc FROM connections WHERE user_id = ? AND provider = ?").get(userId, provider) as
     | { connected_at: number; refresh_token_enc: string | null }

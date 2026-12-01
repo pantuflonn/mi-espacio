@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { config, configProblems, loginMode } from "@/server/config";
 import { safeReturnTo } from "@/server/google/oauth";
 import { serverUser } from "@/server/server-user";
+import { APP_NAME } from "@/shared/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <main className="login">
       <div className="login__box">
-        <h1>Mi espacio</h1>
+        <h1>{APP_NAME}</h1>
         <p>Tu espacio de trabajo y archivo digital. Entrá con tu cuenta de Google: cada cuenta tiene sus propias carpetas y documentos, separados de los demás.</p>
         {problems.length > 0 && (
           <div className="notice notice--error">
@@ -41,7 +42,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           Continuar con Google
         </a>
         <p style={{ fontSize: 13, marginTop: 20 }}>
-          Google verifica quién sos y la app usa solo tu correo para reconocerte: nunca tu contraseña, y tampoco tu nombre ni tu foto de Google (en Mi espacio los elegís vos). Iniciar sesión <strong>no</strong> da acceso a tu
+          Google verifica quién sos y la app usa solo tu correo para reconocerte: nunca tu contraseña, y tampoco tu nombre ni tu foto de Google (en {APP_NAME} los elegís vos). Iniciar sesión <strong>no</strong> da acceso a tu
           Drive ni a tu Gmail: {local ? "tus documentos se guardan en esta PC, y" : "después de entrar se pide aparte el permiso de Drive (solo para los archivos que crea esta app), y"} Drive y Gmail se
           conectan por separado, desde Conexiones.
         </p>

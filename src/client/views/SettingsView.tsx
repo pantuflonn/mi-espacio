@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { APP_NAME } from "@/shared/brand";
 import type { ConnectionDTO } from "@/shared/types";
 import { api, errorMessage, formatDate } from "../api";
 import { SidebarChoice } from "../components/SidebarChoice";
@@ -71,7 +72,7 @@ export function SettingsView() {
         Tu cuenta y cómo funciona la app. Lo que ven los demás (foto, nombre y bio) se cambia desde tu <Link href="/perfil">Perfil</Link>.
       </p>
 
-      <SettingsPanel id="cuenta" title="Cuenta" intro="Tus datos y cómo entrás a Mi espacio.">
+      <SettingsPanel id="cuenta" title="Cuenta" intro={`Tus datos y cómo entrás a ${APP_NAME}.`}>
         <SettingsGroup>
           <dl className="facts">
             <div>
@@ -209,7 +210,7 @@ export function SettingsView() {
         </SettingsGroup>
       </SettingsPanel>
 
-      <SettingsPanel id="servicios" title="Servicios conectados" intro="Las cuentas de otros servicios unidas a Mi espacio.">
+      <SettingsPanel id="servicios" title="Servicios conectados" intro={`Las cuentas de otros servicios unidas a ${APP_NAME}.`}>
         <SettingsGroup>
           {!connections && <p>Cargando…</p>}
           {connections && (

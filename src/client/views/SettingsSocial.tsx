@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { APP_NAME } from "@/shared/brand";
 import type { PersonDTO, ReportDTO, SuspendedDTO } from "@/shared/types";
 import { api, errorMessage, formatDate } from "../api";
 import { PeopleList, REPORT_REASONS } from "../components/People";
@@ -143,7 +144,7 @@ export function AdminSection() {
 
   if (!session.isAdmin) return null;
   return (
-    <SettingsPanel id="administracion" title="Administración" intro="Solo tu cuenta ve esta sección: sos quien administra Mi espacio.">
+    <SettingsPanel id="administracion" title="Administración" intro={`Solo tu cuenta ve esta sección: sos quien administra ${APP_NAME}.`}>
       {!info && <p>Cargando…</p>}
 
       {info && info.login === "none" && (

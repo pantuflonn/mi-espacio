@@ -6,6 +6,7 @@ import type { User } from "../session";
 import { storageWhere } from "../storage-choice";
 import * as discord from "./discord";
 import * as steam from "./steam";
+import { APP_NAME } from "@/shared/brand";
 import type { ConnectionDTO, ConnectionId } from "@/shared/types";
 
 /**
@@ -50,7 +51,7 @@ function googleDrive(user: User): ConnectionDTO {
     description: primary
       ? "Donde se guardan tus documentos, en una carpeta propia de la aplicación."
       : onDevice
-      ? "Tus documentos se guardan en tu PC: Drive no hace falta para usar Mi espacio."
+      ? `Tus documentos se guardan en tu PC: Drive no hace falta para usar ${APP_NAME}.`
       : "Guarda copias de tus documentos en tu Drive, además de (o en lugar de) esta PC.",
     state: !googleConfigured() ? "unconfigured" : g.connected ? "connected" : error ? "error" : "disconnected",
     account: g.connected ? { id: null, name: g.account ?? "", url: null, avatarUrl: null } : null,

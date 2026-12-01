@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { APP_NAME } from "@/shared/brand";
 import type { PersonDTO, SessionDTO } from "@/shared/types";
 import { api } from "../api";
 import { EditorProvider, useEditor } from "../editor/EditorProvider";
@@ -99,7 +100,7 @@ function TopBar() {
   const what = withPeople ? "documentos, carpetas y personas" : "documentos y carpetas";
   return (
     <header className="topbar">
-      <Link href="/" className="topbar__brand">Mi espacio</Link>
+      <Link href="/" className="topbar__brand">{APP_NAME}</Link>
       <form className="topbar__search" role="search" onSubmit={submit} ref={form}>
         <label htmlFor="buscar" className="visually-hidden">Buscar {what}</label>
         <input

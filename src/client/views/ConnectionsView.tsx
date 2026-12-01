@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
+import { APP_NAME } from "@/shared/brand";
 import type { ConnectionDTO } from "@/shared/types";
 import { api, errorMessage, formatDate } from "../api";
 import { ConfirmModal, Modal } from "../components/Modal";
@@ -261,7 +262,7 @@ function ConnectionCard({
           <button type="button" className="btn btn--primary btn--small" onClick={onConfigure}>Configurar</button>
         )}
         {c.state === "unconfigured" && (c.group === "google" || c.id === "discord") && !isAdmin && (
-          <p className="settings__note">Lo configura quien administra Mi espacio.</p>
+          <p className="settings__note">Lo configura quien administra {APP_NAME}.</p>
         )}
         {c.state !== "soon" && c.connectUrl && (!on || c.state === "error") && (
           <a className="btn btn--primary btn--small" href={c.connectUrl}>{c.state === "error" ? "Volver a conectar" : "Conectar"}</a>
@@ -386,7 +387,7 @@ function SetupDialog({ service, onClose }: { service: "google" | "discord" | nul
                 <ol className="setup-steps">
                   <li>
                     Abrí <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Google Cloud</a> y creá un proyecto
-                    (por ejemplo «Mi espacio»).
+                    (por ejemplo «{APP_NAME}»).
                   </li>
                   <li>
                     En <a href="https://console.cloud.google.com/apis/library" target="_blank" rel="noopener noreferrer">APIs y servicios › Biblioteca</a>,
@@ -412,7 +413,7 @@ function SetupDialog({ service, onClose }: { service: "google" | "discord" | nul
                 <ol className="setup-steps">
                   <li>
                     Abrí el <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Discord Developer Portal</a> y tocá{" "}
-                    <strong>New Application</strong> (nombre: «Mi espacio»).
+                    <strong>New Application</strong> (nombre: «{APP_NAME}»).
                   </li>
                   <li>
                     Entrá a <strong>OAuth2</strong>. Copiá el <strong>Client ID</strong>; tocá <strong>Reset Secret</strong> y copiá el{" "}

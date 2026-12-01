@@ -8,6 +8,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { chromium, type Browser, type Page } from "playwright-core";
+import { APP_NAME } from "../../src/shared/brand";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3400";
 const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
@@ -68,12 +69,12 @@ after(async () => {
 test("the first time, the app asks for a name and an optional photo, nothing from Google", async () => {
   const page = await pageAs("ana");
   await page.goto(`${BASE}/`);
-  await page.getByRole("heading", { name: "Tu perfil en Mi espacio" }).waitFor();
+  await page.getByRole("heading", { name: `Tu perfil en ${APP_NAME}` }).waitFor();
   await shot(page, "perfil-inicial");
   // The fake Google sends a name ("ana") and nothing of it is filled in.
   assert.equal(await page.getByLabel("Nombre", { exact: true }).inputValue(), "");
   assert.equal(await page.locator(".setup-profile img").count(), 0, "no photo");
-  const enter = page.getByRole("button", { name: "Entrar a Mi espacio" });
+  const enter = page.getByRole("button", { name: `Entrar a ${APP_NAME}` });
   assert.equal(await enter.isDisabled(), true, "a name is needed");
   await page.getByLabel("Nombre", { exact: true }).fill("Ana Escritora");
   await page.locator(".setup-profile input[type=file]").setInputFiles({ name: "foto.png", mimeType: "image/png", buffer: PNG });
@@ -87,7 +88,7 @@ test("the first time, the app asks for a name and an optional photo, nothing fro
   assert.equal(p.hasOwnAvatar, true);
   await page.reload();
   await page.locator(".sidebar").waitFor();
-  assert.equal(await page.getByRole("heading", { name: "Tu perfil en Mi espacio" }).count(), 0, "asked only once");
+  assert.equal(await page.getByRole("heading", { name: `Tu perfil en ${APP_NAME}` }).count(), 0, "asked only once");
   await page.context().close();
 });
 
