@@ -151,7 +151,9 @@ if (args.has("--instalador")) {
         shortcutName: brand.name,
         uninstallDisplayName: brand.name,
       },
-      publish: [{ provider: "github", owner: "pantuflonn", repo: "mi-espacio", releaseType: "release" }],
+      // En GitHub Actions el Release ya existe como borrador (ver .github/workflows/escritorio.yml):
+      // electron-builder sube ahí el instalador y latest.yml, y el workflow lo publica.
+      publish: [{ provider: "github", owner: "pantuflonn", repo: "mi-espacio", releaseType: "draft" }],
     },
   });
   console.log(`\nListo: dist-escritorio/${brand.name}-Setup-${version}.exe`);

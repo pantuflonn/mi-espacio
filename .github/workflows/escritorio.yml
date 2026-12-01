@@ -1,6 +1,6 @@
 # Arma el instalador de la app de escritorio y lo publica como Release v<versión>: al subir una
-# etiqueta de versión (por ejemplo v0.2.0) o a mano, con «Run workflow» en la pestaña Actions (toma
-# la versión de escritorio/package.json y crea la etiqueta). La app instalada se actualiza sola
+# etiqueta de versión (por ejemplo v0.3.0) o a mano, con «Run workflow» en la pestaña Actions (toma
+# la versión de escritorio/package.json; el Release crea la etiqueta). La app instalada se actualiza sola
 # desde ese Release, y la página de descarga (sitio/) apunta al instalador más nuevo.
 name: App de escritorio
 
@@ -40,9 +40,40 @@ jobs:
       - name: Editor y lector de WordCraft
         run: npm run preparar
 
-      - name: Servidor, instalador y Release
+      - name: Versión
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V=$(node -p "require('./escritorio/package.json').version"); fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Versión $V"
+
+      # El Release se crea antes como borrador y electron-builder sube todo ahí: si lo crea él,
+      # a veces arma dos Releases con la misma etiqueta (pasó con 0.2.0) y las descargas fallan.
+      - name: Release en borrador
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Ya hay un Release v$VERSION: subí la versión en escritorio/package.json."
+            exit 1
+          fi
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "$VERSION" \
+            --notes "Miiseik $VERSION para Windows. Se descarga desde https://miiseik.pages.dev y la app instalada se actualiza sola."
+
+      - name: Servidor e instalador
         run: node scripts/escritorio.mjs --instalador --publicar
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Con una etiqueta v1.2.3, esa versión; a mano, la de escritorio/package.json.
-          MI_ESPACIO_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          MI_ESPACIO_VERSION: ${{ steps.version.outputs.version }}
+
+      - name: Publicar el Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release view "v$VERSION" --json assets --jq '.assets[].name'
+          gh release edit "v$VERSION" --draft=false --latest
