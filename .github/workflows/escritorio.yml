@@ -35,10 +35,9 @@ jobs:
           npm run typecheck
           npm test
 
+      # El repositorio es público: el editor y el lector se bajan de los Releases sin token.
       - name: Editor y lector de WordCraft
         run: npm run preparar
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Servidor, instalador y Release
         run: node scripts/escritorio.mjs --instalador --publicar
