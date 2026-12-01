@@ -1,6 +1,7 @@
-# Arma el instalador de la app de escritorio y lo publica como Release, al subir una etiqueta de
-# versión (por ejemplo v0.2.0). La app instalada se actualiza sola desde ese Release, y la página
-# de descarga (sitio/) apunta al instalador más nuevo.
+# Arma el instalador de la app de escritorio y lo publica como Release v<versión>: al subir una
+# etiqueta de versión (por ejemplo v0.2.0) o a mano, con «Run workflow» en la pestaña Actions (toma
+# la versión de escritorio/package.json y crea la etiqueta). La app instalada se actualiza sola
+# desde ese Release, y la página de descarga (sitio/) apunta al instalador más nuevo.
 name: App de escritorio
 
 on:
@@ -43,4 +44,5 @@ jobs:
         run: node scripts/escritorio.mjs --instalador --publicar
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MI_ESPACIO_VERSION: ${{ github.ref_name }}
+          # Con una etiqueta v1.2.3, esa versión; a mano, la de escritorio/package.json.
+          MI_ESPACIO_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
