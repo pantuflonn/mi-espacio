@@ -4,23 +4,28 @@ import { pkcePair, randomId } from "../crypto";
 import { db, now } from "../db";
 import { consumeState, safeReturnTo } from "../google/oauth";
 import { HttpError } from "../http";
-import type { User } from "../session";
+import { isRealAccount, type User } from "../session";
+import { setUsername, usernameOf } from "../social";
 import { getPreference } from "../workspace";
 import type { SocialStatusDTO } from "@/shared/types";
-import { cloudEnabled, cloudUrl } from "./config";
+import { cloudEnabled, cloudLoginRequired, cloudUrl } from "./config";
+import { CLOUD_PROVIDER, SIGN_IN_MESSAGE } from "./gate";
+import { APP_NAME } from "@/shared/brand";
 import { updateNotice } from "./ping";
 import { ensureCloudProfile } from "./profile";
 import { CloudError, cloudRequest } from "./request";
 
 /**
- * Entering the social side: Supabase's sign-in with Google, in the person's own browser (Google
- * doesn't allow signing in inside apps), with PKCE. The session stays on this PC's server, its
- * tokens encrypted like Discord's (connections table, provider «miiseik»); the page never sees it.
- * The cloud account is linked to the local user by its id (connections.account_id).
+ * Entering Miiseik: Supabase's sign-in with Google, in the person's own browser (Google doesn't
+ * allow signing in inside apps), with PKCE. The session stays on this PC's server, its tokens
+ * encrypted like Discord's (connections table, provider «miiseik»); the page never sees it. The
+ * cloud account is linked to the local user by its id (connections.account_id). In the desktop app
+ * entering is required (gate.ts); the session is kept until the person closes it.
  */
 
-export const CLOUD_PROVIDER = "miiseik";
-const REAUTH = "La sesión de lo social venció. Volvé a entrar desde Ajustes › Cuenta.";
+export { CLOUD_PROVIDER };
+const REAUTH = "La sesión de tu cuenta venció. Volvé a entrar con Google desde Ajustes › Cuenta.";
+const LOCAL_EMAIL = "local@localhost";
 
 interface AuthUser {
   id: string;
@@ -77,24 +82,48 @@ export async function finishSocialLogin(user: User, params: URLSearchParams): Pr
   const providers = s.user.app_metadata?.providers ?? (s.user.app_metadata?.provider ? [s.user.app_metadata.provider] : []);
   if (!providers.includes("google")) {
     await cloudRequest("/auth/v1/logout?scope=local", { method: "POST", token: s.access_token, timeoutMs: 5_000 }).catch(() => undefined);
-    throw new HttpError(403, "google_only", "A lo social se entra con una cuenta de Google.");
+    throw new HttpError(403, "google_only", `A ${APP_NAME} se entra con una cuenta de Google.`);
   }
   const meta = s.user.user_metadata ?? {};
   const avatar = [meta.avatar_url, meta.picture].find((x): x is string => typeof x === "string" && x.startsWith("https://")) ?? null;
+  // A PC used until now without an account («Usuario local»): from now on it is this Google account's.
+  if (!isRealAccount(user) && s.user.email) adoptEmail(user, s.user.email);
   saveConnection(user.id, CLOUD_PROVIDER, {
     accountId: s.user.id,
-    accountName: s.user.email ?? "",
+    accountName: (s.user.email ?? "").toLowerCase(),
     avatarUrl: avatar,
     tokens: { access: s.access_token, refresh: s.refresh_token, expiresIn: s.expires_in },
   });
   try {
-    await ensureCloudProfile(user, s.access_token, s.user.id);
+    alignUsername(user, await ensureCloudProfile(user, s.access_token, s.user.id));
   } catch (e) {
     // Without a profile there is nothing to do there: undone, so trying again starts clean.
     deleteConnection(user.id, CLOUD_PROVIDER);
     throw e;
   }
   return pending.returnTo;
+}
+
+/** The local account takes the Google account's email (unless another account here already has it). */
+function adoptEmail(user: User, raw: string) {
+  const email = raw.toLowerCase();
+  if (db().prepare("SELECT 1 FROM users WHERE email = ? AND id != ?").get(email, user.id)) return;
+  db().prepare("UPDATE users SET email = ?, last_login_at = ? WHERE id = ? AND email = ?").run(email, now(), user.id, LOCAL_EMAIL);
+}
+
+/** The @username is the cloud's (unique among everyone): the one on this PC follows it. */
+function alignUsername(user: User, cloudName: string) {
+  if (usernameOf(user) === cloudName) return;
+  try {
+    setUsername(user, cloudName);
+  } catch {
+    /* taken by another account of this PC: each keeps its own here */
+  }
+}
+
+/** Whether the person entered (the session may still need renewing). */
+export function cloudConnected(user: Pick<User, "id">): boolean {
+  return cloudEnabled() && !!getConnection(user.id, CLOUD_PROVIDER);
 }
 
 const refreshing = new Map<string, Promise<{ token: string; uid: string }>>();
@@ -106,7 +135,7 @@ const refreshing = new Map<string, Promise<{ token: string; uid: string }>>();
 export async function cloudSession(user: User): Promise<{ token: string; uid: string }> {
   requireEnabled();
   const c = getConnection(user.id, CLOUD_PROVIDER);
-  if (!c) throw new HttpError(401, "cloud_signed_out", "Entrá a lo social desde Ajustes › Cuenta.");
+  if (!c) throw new HttpError(401, "cloud_signed_out", SIGN_IN_MESSAGE);
   const t = connectionTokens(user.id, CLOUD_PROVIDER);
   if (t?.access && t.expiresAt - Date.now() > 60_000) return { token: t.access, uid: c.accountId };
   const running = refreshing.get(user.id);
@@ -151,10 +180,11 @@ export async function socialLogout(user: User): Promise<void> {
 
 export function socialStatus(user: User): SocialStatusDTO {
   const update = updateNotice();
-  if (!cloudEnabled()) return { enabled: false, connected: false, email: null, username: null, avatarUrl: null, error: null, update };
+  if (!cloudEnabled()) return { enabled: false, required: false, connected: false, email: null, username: null, avatarUrl: null, error: null, update };
   const c = getConnection(user.id, CLOUD_PROVIDER);
   return {
     enabled: true,
+    required: cloudLoginRequired(),
     connected: !!c,
     email: c?.accountName || null,
     username: c ? getPreference(user, "cloud.username") : null,

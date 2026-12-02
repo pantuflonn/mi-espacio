@@ -1,0 +1,378 @@
+import { getConnection } from "../connections/store";
+import { db } from "../db";
+import { HttpError, badRequest, notFound } from "../http";
+import { REPORT_REASONS } from "../moderation";
+import { profileOf } from "../profile";
+import type { User } from "../session";
+import { isPrivate } from "../social";
+import { getPreference, setPreference } from "../workspace";
+import type { FollowRequestDTO, PersonDTO, PublicProfileDTO } from "@/shared/types";
+import { cloudEnabled } from "./config";
+import { CLOUD_PROVIDER } from "./gate";
+import { CloudError, cloudRequest } from "./request";
+import { cloudSession } from "./session";
+
+/**
+ * People in the cloud (desktop app, once the person entered with Google): finding someone by name
+ * or @username, their profile, following (or asking to, if it's private), the requests to follow
+ * you, followers and following, blocking and reporting. Everyone with Miiseik is there, on any PC;
+ * the database's Row Level Security decides who sees what (supabase/migrations), with the same
+ * rules as social.ts. Ids in the cloud are UUIDs; local ids never are, so routes tell them apart.
+ *
+ * Not yet in the cloud: photos, banners and backgrounds chosen in Miiseik, Favoritos and the
+ * folders shown on the profile (they need the R2 Worker). Until then the photo is the Google
+ * account's (the database sets it) and those parts come empty.
+ */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PERSON = "id,username,display_name,avatar_url,private";
+const LIST_MAX = 300;
+
+interface ProfileRow {
+  id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+  private: boolean;
+  created_at?: string;
+  banner_color?: string | null;
+  background_color?: string | null;
+}
+
+export function isCloudId(id: string): boolean {
+  return UUID.test(id);
+}
+
+/** Whether people, follows and search come from the cloud for this person (they entered with Google). */
+export function cloudPeople(user: Pick<User, "id">): boolean {
+  return cloudEnabled() && !!getConnection(user.id, CLOUD_PROVIDER);
+}
+
+/** Google's photo, the only one the cloud has for now (and the only host the page may load it from). */
+function avatar(url: string | null): string | null {
+  return url && url.startsWith("https://lh3.googleusercontent.com/") ? url : null;
+}
+
+interface Relations {
+  iFollow: Set<string>;
+  followsMe: Set<string>;
+  requested: Set<string>;
+  requestsMe: Set<string>;
+  blocked: Set<string>;
+}
+
+/** How the viewer relates to each of these people (asked in pieces: the ids travel in the address). */
+async function relations(token: string, me: string, ids: string[]): Promise<Relations> {
+  const r: Relations = { iFollow: new Set(), followsMe: new Set(), requested: new Set(), requestsMe: new Set(), blocked: new Set() };
+  const others = [...new Set(ids.filter((id) => id !== me && UUID.test(id)))];
+  for (let i = 0; i < others.length; i += 80) {
+    const list = `(${others.slice(i, i + 80).join(",")})`;
+    const [follows, requests, blocks] = await Promise.all([
+      cloudRequest<{ follower_id: string; followee_id: string }[]>(
+        `/rest/v1/follows?select=follower_id,followee_id&or=(and(follower_id.eq.${me},followee_id.in.${list}),and(followee_id.eq.${me},follower_id.in.${list}))`,
+        { token },
+      ),
+      cloudRequest<{ requester_id: string; target_id: string }[]>(
+        `/rest/v1/follow_requests?select=requester_id,target_id&or=(and(requester_id.eq.${me},target_id.in.${list}),and(target_id.eq.${me},requester_id.in.${list}))`,
+        { token },
+      ),
+      cloudRequest<{ blocked_id: string }[]>(`/rest/v1/blocks?select=blocked_id&blocker_id=eq.${me}&blocked_id=in.${list}`, { token }),
+    ]);
+    for (const f of follows) (f.follower_id === me ? r.iFollow.add(f.followee_id) : r.followsMe.add(f.follower_id));
+    for (const q of requests) (q.requester_id === me ? r.requested.add(q.target_id) : r.requestsMe.add(q.requester_id));
+    for (const b of blocks) r.blocked.add(b.blocked_id);
+  }
+  return r;
+}
+
+function personOf(p: ProfileRow, me: string, rel: Relations): PersonDTO {
+  return {
+    id: p.id,
+    username: p.username,
+    displayName: p.display_name || p.username,
+    avatarUrl: avatar(p.avatar_url),
+    isMe: p.id === me,
+    iFollow: rel.iFollow.has(p.id),
+    private: p.private,
+    requested: rel.requested.has(p.id),
+  };
+}
+
+async function people(token: string, me: string, rows: (ProfileRow | null)[]): Promise<PersonDTO[]> {
+  const list = rows.filter((p): p is ProfileRow => !!p);
+  const rel = await relations(token, me, list.map((p) => p.id));
+  return list.map((p) => personOf(p, me, rel));
+}
+
+function requireCloudId(id: string) {
+  if (!UUID.test(id)) throw notFound("Esa persona no existe");
+}
+
+/** For PostgREST's ilike inside or=(…): no reserved characters; a space or a dot match anything there. */
+function pattern(raw: string): string | null {
+  const term = raw
+    .normalize("NFC")
+    .trim()
+    .replace(/^@+/, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}._\s-]/gu, "")
+    .replace(/\./g, "_")
+    .replace(/\s+/g, "*")
+    .slice(0, 60);
+  return term.replace(/[*_-]/g, "").length ? `*${term}*` : null;
+}
+
+/** Everyone with Miiseik whose name or @username matches (the database leaves out suspended accounts and blocks). */
+export async function searchCloudPeople(user: User, raw: string): Promise<PersonDTO[]> {
+  const like = pattern(raw);
+  if (!like) return [];
+  const { token, uid } = await cloudSession(user);
+  const value = encodeURIComponent(like);
+  const rows = await cloudRequest<ProfileRow[]>(`/rest/v1/profiles?select=${PERSON}&or=(username.ilike.${value},display_name.ilike.${value})&limit=40`, { token });
+  const q = raw.trim().replace(/^@+/, "").toLowerCase();
+  const rank = (p: ProfileRow) => (p.username === q ? 0 : p.username.startsWith(q) || p.display_name.toLowerCase().startsWith(q) ? 1 : 2);
+  rows.sort((a, b) => rank(a) - rank(b) || (a.display_name || a.username).localeCompare(b.display_name || b.username, "es"));
+  return people(token, uid, rows.slice(0, 30));
+}
+
+async function counts(token: string, id: string): Promise<{ followers: number; following: number }> {
+  const rows = await cloudRequest<{ followers: number; following: number }[]>("/rest/v1/rpc/follow_counts", { method: "POST", token, body: { p_user: id } });
+  return { followers: rows?.[0]?.followers ?? 0, following: rows?.[0]?.following ?? 0 };
+}
+
+async function pendingRequests(token: string, me: string): Promise<number> {
+  return (await cloudRequest<unknown[]>(`/rest/v1/follow_requests?select=requester_id&target_id=eq.${me}&limit=500`, { token })).length;
+}
+
+/** Someone's profile, as the viewer may see it. */
+export async function cloudPublicProfile(user: User, id: string): Promise<PublicProfileDTO> {
+  requireCloudId(id);
+  const { token, uid } = await cloudSession(user);
+  const [rows, n, details] = await Promise.all([
+    cloudRequest<ProfileRow[]>(`/rest/v1/profiles?select=${PERSON},created_at,banner_color,background_color&id=eq.${id}`, { token }),
+    counts(token, id),
+    cloudRequest<{ bio: string }[]>(`/rest/v1/profile_details?select=bio&user_id=eq.${id}`, { token }),
+  ]);
+  const p = rows[0];
+  if (!p) throw notFound("Este perfil no está disponible");
+  const me = p.id === uid;
+  const rel = await relations(token, uid, [p.id]);
+  const iFollow = rel.iFollow.has(p.id);
+  const blockedByMe = rel.blocked.has(p.id);
+  const canSee = me || (!blockedByMe && (!p.private || iFollow));
+  return {
+    id: p.id,
+    username: p.username,
+    displayName: p.display_name || p.username,
+    avatarUrl: avatar(p.avatar_url),
+    bannerUrl: null,
+    bannerColor: p.banner_color ?? null,
+    backgroundUrl: null,
+    backgroundColor: p.background_color ?? null,
+    bio: canSee ? (details[0]?.bio ?? "") : "",
+    memberSince: Date.parse(p.created_at ?? "") || Date.now(),
+    ...n,
+    isMe: me,
+    iFollow,
+    followsMe: rel.followsMe.has(p.id),
+    private: p.private,
+    canSee,
+    requested: rel.requested.has(p.id),
+    requestsMe: rel.requestsMe.has(p.id),
+    blockedByMe,
+    pendingRequests: me ? await pendingRequests(token, uid) : 0,
+    connections: [],
+    showcase: [],
+  };
+}
+
+/** The person's own profile (kept on this PC) with what the cloud knows: followers, following and requests. */
+export async function withCloudCounts(user: User, own: PublicProfileDTO): Promise<PublicProfileDTO> {
+  try {
+    const { token, uid } = await cloudSession(user);
+    const [n, pending] = await Promise.all([counts(token, uid), pendingRequests(token, uid)]);
+    return { ...own, ...n, pendingRequests: pending };
+  } catch {
+    return own; // offline: what this PC knows
+  }
+}
+
+/** The cloud id behind a profile id of a route: someone's UUID, or the person's own local id. */
+export function cloudTarget(user: User, id: string): string | null {
+  if (UUID.test(id)) return id;
+  if (id === user.id) return getConnection(user.id, CLOUD_PROVIDER)?.accountId ?? null;
+  return null;
+}
+
+function forbidden(e: unknown, message: string): never {
+  if (e instanceof CloudError && e.status === 403) throw new HttpError(403, "blocked", message);
+  throw e;
+}
+
+/** Follows someone, or (a private profile) asks to follow them. */
+export async function cloudFollow(user: User, id: string): Promise<PublicProfileDTO> {
+  requireCloudId(id);
+  const { token, uid } = await cloudSession(user);
+  if (id === uid) throw badRequest("No podés seguirte a vos mismo");
+  const rows = await cloudRequest<{ id: string; private: boolean }[]>(`/rest/v1/profiles?select=id,private&id=eq.${id}`, { token });
+  if (!rows[0]) throw notFound("Este perfil no está disponible");
+  try {
+    if (rows[0].private) {
+      await cloudRequest("/rest/v1/follow_requests", { method: "POST", token, body: { requester_id: uid, target_id: id }, prefer: "resolution=ignore-duplicates,return=minimal" });
+    } else {
+      await cloudRequest("/rest/v1/follows", { method: "POST", token, body: { follower_id: uid, followee_id: id }, prefer: "resolution=ignore-duplicates,return=minimal" });
+    }
+  } catch (e) {
+    forbidden(e, "No podés seguir a esta cuenta");
+  }
+  return cloudPublicProfile(user, id);
+}
+
+/** Stops following, or withdraws a request not yet answered. */
+export async function cloudUnfollow(user: User, id: string): Promise<PublicProfileDTO> {
+  requireCloudId(id);
+  const { token, uid } = await cloudSession(user);
+  await Promise.all([
+    cloudRequest(`/rest/v1/follows?follower_id=eq.${uid}&followee_id=eq.${id}`, { method: "DELETE", token, prefer: "return=minimal" }),
+    cloudRequest(`/rest/v1/follow_requests?requester_id=eq.${uid}&target_id=eq.${id}`, { method: "DELETE", token, prefer: "return=minimal" }),
+  ]);
+  return cloudPublicProfile(user, id);
+}
+
+/** Followers or following of someone the viewer may see (the database hides suspended accounts and blocks). */
+export async function cloudFollowList(user: User, id: string, which: "followers" | "following"): Promise<PersonDTO[]> {
+  const target = await cloudPublicProfile(user, id);
+  if (!target.canSee) throw new HttpError(403, "private", "Esta cuenta es privada: seguila para ver a quién sigue y quién la sigue");
+  const { token, uid } = await cloudSession(user);
+  const [fk, filter] = which === "followers" ? ["follows_follower_id_fkey", `followee_id=eq.${id}`] : ["follows_followee_id_fkey", `follower_id=eq.${id}`];
+  const rows = await cloudRequest<{ p: ProfileRow | null }[]>(`/rest/v1/follows?select=created_at,p:profiles!${fk}(${PERSON})&${filter}&order=created_at.desc&limit=${LIST_MAX}`, { token });
+  return people(token, uid, rows.map((r) => r.p));
+}
+
+/** Requests to follow the person (a private profile), newest first. */
+export async function cloudFollowRequests(user: User): Promise<FollowRequestDTO[]> {
+  const { token, uid } = await cloudSession(user);
+  const rows = await cloudRequest<{ created_at: string; p: ProfileRow | null }[]>(
+    `/rest/v1/follow_requests?select=created_at,p:profiles!follow_requests_requester_id_fkey(${PERSON})&target_id=eq.${uid}&order=created_at.desc&limit=${LIST_MAX}`,
+    { token },
+  );
+  const list = rows.filter((r): r is { created_at: string; p: ProfileRow } => !!r.p);
+  const rel = await relations(token, uid, list.map((r) => r.p.id));
+  return list.map((r) => ({ ...personOf(r.p, uid, rel), requestedAt: Date.parse(r.created_at) || Date.now() }));
+}
+
+export async function cloudAnswerRequest(user: User, requesterId: string, accept: boolean): Promise<FollowRequestDTO[]> {
+  requireCloudId(requesterId);
+  const { token, uid } = await cloudSession(user);
+  if (accept) {
+    // Following (with the request as permission) removes the request in the database.
+    try {
+      await cloudRequest("/rest/v1/follows", { method: "POST", token, body: { follower_id: requesterId, followee_id: uid }, prefer: "resolution=ignore-duplicates,return=minimal" });
+    } catch (e) {
+      if (e instanceof CloudError && e.status === 403) throw notFound("Esa solicitud ya no está");
+      throw e;
+    }
+  } else {
+    const gone = await cloudRequest<unknown[]>(`/rest/v1/follow_requests?requester_id=eq.${requesterId}&target_id=eq.${uid}`, { method: "DELETE", token, prefer: "return=representation" });
+    if (!gone?.length) throw notFound("Esa solicitud ya no está");
+  }
+  return cloudFollowRequests(user);
+}
+
+/** Takes someone out of the person's followers (they can ask again; a block keeps them out). */
+export async function cloudRemoveFollower(user: User, followerId: string): Promise<void> {
+  requireCloudId(followerId);
+  const { token, uid } = await cloudSession(user);
+  const gone = await cloudRequest<unknown[]>(`/rest/v1/follows?follower_id=eq.${followerId}&followee_id=eq.${uid}`, { method: "DELETE", token, prefer: "return=representation" });
+  if (!gone?.length) throw notFound("Esa persona no te sigue");
+}
+
+/** Blocking ends every link between the two accounts (the database removes follows and requests both ways). */
+export async function cloudBlock(user: User, id: string): Promise<void> {
+  requireCloudId(id);
+  const { token, uid } = await cloudSession(user);
+  if (id === uid) throw badRequest("No podés bloquearte a vos mismo");
+  await cloudRequest("/rest/v1/blocks", { method: "POST", token, body: { blocker_id: uid, blocked_id: id }, prefer: "resolution=ignore-duplicates,return=minimal" });
+}
+
+export async function cloudUnblock(user: User, id: string): Promise<void> {
+  requireCloudId(id);
+  const { token, uid } = await cloudSession(user);
+  await cloudRequest(`/rest/v1/blocks?blocker_id=eq.${uid}&blocked_id=eq.${id}`, { method: "DELETE", token, prefer: "return=minimal" });
+}
+
+/** The accounts the person blocked. */
+export async function cloudBlocked(user: User): Promise<PersonDTO[]> {
+  const { token, uid } = await cloudSession(user);
+  const rows = await cloudRequest<{ p: ProfileRow | null }[]>(
+    `/rest/v1/blocks?select=created_at,p:profiles!blocks_blocked_id_fkey(${PERSON})&blocker_id=eq.${uid}&order=created_at.desc&limit=${LIST_MAX}`,
+    { token },
+  );
+  return people(token, uid, rows.map((r) => r.p));
+}
+
+/** Reports a profile to the administrator (in the cloud: they may be on any PC). The same report twice is one. */
+export async function cloudReport(user: User, input: unknown): Promise<{ id: string | null }> {
+  const i = (input ?? {}) as { targetId?: unknown; reason?: unknown; details?: unknown };
+  const target = typeof i.targetId === "string" ? i.targetId : "";
+  requireCloudId(target);
+  if (typeof i.reason !== "string" || !(i.reason in REPORT_REASONS)) throw badRequest("Elegí un motivo");
+  const details = typeof i.details === "string" ? i.details.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").trim().slice(0, 1000) : "";
+  const { token, uid } = await cloudSession(user);
+  if (target === uid) throw badRequest("No podés reportarte a vos mismo");
+  try {
+    const rows = await cloudRequest<{ id: string }[]>("/rest/v1/reports?select=id", {
+      method: "POST",
+      token,
+      body: { reporter_id: uid, target_id: target, reason: i.reason, details },
+      prefer: "return=representation",
+    });
+    return { id: rows?.[0]?.id ?? null };
+  } catch (e) {
+    if (e instanceof CloudError && e.dbCode === "23505") return { id: null };
+    throw e;
+  }
+}
+
+// ---------- the person's own profile, mirrored in the cloud ----------
+
+/** Changes the @username in the cloud first (unique among everyone): taken there, nothing changes here. */
+export async function cloudSetUsername(user: User, name: string): Promise<void> {
+  const { token, uid } = await cloudSession(user);
+  try {
+    await cloudRequest(`/rest/v1/profiles?id=eq.${uid}`, { method: "PATCH", token, body: { username: name }, prefer: "return=minimal" });
+  } catch (e) {
+    if (e instanceof CloudError && e.dbCode === "23505") throw new HttpError(409, "username_taken", "Ese nombre de usuario ya lo usa otra cuenta");
+    if (e instanceof CloudError && e.dbCode === "23514") throw badRequest("Ese nombre de usuario no se puede usar");
+    throw e;
+  }
+  setPreference(user, "cloud.username", name);
+}
+
+/** Name, public or private, and bio: from this PC to the cloud, where others see them. */
+export async function pushCloudProfile(user: User): Promise<void> {
+  const { token, uid } = await cloudSession(user);
+  await cloudRequest(`/rest/v1/profiles?id=eq.${uid}`, {
+    method: "PATCH",
+    token,
+    body: { display_name: profileOf(user).displayName.slice(0, 80), private: isPrivate(user.id) },
+    prefer: "return=minimal",
+  });
+  const bio = (getPreference(user, "profile.bio") ?? "").slice(0, 300);
+  const updated = await cloudRequest<unknown[]>(`/rest/v1/profile_details?user_id=eq.${uid}&select=user_id`, { method: "PATCH", token, body: { bio }, prefer: "return=representation" });
+  if (!updated?.length) await cloudRequest("/rest/v1/profile_details", { method: "POST", token, body: { user_id: uid, bio }, prefer: "return=minimal" });
+  db().prepare("DELETE FROM preferences WHERE user_id = ? AND key = 'cloud.dirty'").run(user.id);
+}
+
+/** Without internet the change waits here and goes up next time (syncCloudProfile). */
+export async function pushCloudProfileOrLater(user: User): Promise<void> {
+  try {
+    await pushCloudProfile(user);
+  } catch {
+    setPreference(user, "cloud.dirty", "1");
+  }
+}
+
+export async function syncCloudProfile(user: User): Promise<void> {
+  if (cloudPeople(user) && getPreference(user, "cloud.dirty") === "1") await pushCloudProfile(user).catch(() => undefined);
+}

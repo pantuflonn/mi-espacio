@@ -39,7 +39,7 @@ function cloudError(status: number, data: unknown): CloudError {
   const dbCode = typeof d.code === "string" ? d.code : typeof d.error_code === "string" ? d.error_code : typeof d.error === "string" ? d.error : null;
   const detail = [d.message, d.msg, d.error_description].find((x): x is string => typeof x === "string" && x.length > 0) ?? null;
   if (status === 401 || dbCode === "PGRST301" || dbCode === "PGRST303" || dbCode === "bad_jwt") {
-    return new CloudError(401, "cloud_reauth", "La sesión de lo social venció. Volvé a entrar desde Ajustes › Cuenta.", dbCode);
+    return new CloudError(401, "cloud_reauth", "La sesión de tu cuenta venció. Volvé a entrar con Google desde Ajustes › Cuenta.", dbCode);
   }
   // The database's own limits and notices (raise exception … P0001) are already in Spanish.
   if (dbCode === "P0001" && detail) return new CloudError(409, "cloud_limit", detail, dbCode);

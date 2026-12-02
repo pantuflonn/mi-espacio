@@ -11,9 +11,10 @@ import { SettingsGroup } from "./SettingsPanel";
 const START = "/api/social/start?returnTo=%2Fajustes";
 
 /**
- * Ajustes › Cuenta › Lo social (desktop app): entering the social side with Google, which opens
- * in the person's browser; the documents stay on this PC either way. It reads its state again
- * when the window gets the focus back from the browser.
+ * Ajustes › Cuenta › the app's Google account (desktop app). Entering is required to use the app
+ * (the entrance, /entrar, asks the first time), so here it shows who entered and lets them close
+ * the session; Google opens in the person's browser. The documents stay on this PC either way. It
+ * reads its state again when the window gets the focus back from the browser.
  */
 export function SocialAccountGroup() {
   const params = useSearchParams();
@@ -39,10 +40,16 @@ export function SocialAccountGroup() {
   const problem = status.error ?? (status.connected ? null : params.get("social_error"));
 
   const leave = async () => {
+    if (status.required && !window.confirm(`¿Cerrar sesión? Para volver a usar ${APP_NAME} vas a tener que entrar con Google de nuevo. Tus documentos siguen en esta PC.`)) return;
     setBusy(true);
     try {
-      setStatus(await api<SocialStatusDTO>("/api/social", { method: "DELETE" }));
-      toast.info("Saliste de lo social");
+      const s = await api<SocialStatusDTO>("/api/social", { method: "DELETE" });
+      if (s.required) {
+        window.location.href = "/entrar";
+        return;
+      }
+      setStatus(s);
+      toast.info("Cerraste la sesión");
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -51,7 +58,7 @@ export function SocialAccountGroup() {
   };
 
   return (
-    <SettingsGroup title="Lo social">
+    <SettingsGroup title="Tu cuenta de Google">
       {status.update.required && (
         <div className="notice notice--warn">
           <span className="grow">
@@ -75,7 +82,8 @@ export function SocialAccountGroup() {
                 como <strong>@{status.username}</strong>
               </>
             ) : null}
-            . Tus documentos siguen en esta PC: a lo social va solo lo que muestres en tu perfil.
+            . La sesión queda guardada en esta PC: no se cierra al salir de {APP_NAME} ni al reiniciar la computadora. Tus documentos siguen en esta PC; a
+            internet va solo tu perfil y lo que muestres en él.
           </p>
           <div className="pp-edit__actions">
             {status.error && (
@@ -84,7 +92,7 @@ export function SocialAccountGroup() {
               </a>
             )}
             <button type="button" className="btn btn--small" disabled={busy} onClick={() => void leave()}>
-              Salir de lo social
+              Cerrar sesión
             </button>
           </div>
         </>

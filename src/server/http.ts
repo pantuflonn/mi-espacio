@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { config, configProblems, loginMode } from "./config";
+import { SIGN_IN_MESSAGE, mustSignIn, openBeforeSignIn } from "./cloud/gate";
 import { SESSION_COOKIE, localUser, userForSession, type User } from "./session";
 import { storageWhere } from "./storage-choice";
 
@@ -45,6 +46,8 @@ export function currentUser(req: NextRequest): User | null {
 export function requireUser(req: NextRequest): User {
   const user = currentUser(req);
   if (!user) throw new HttpError(401, "unauthenticated", "Iniciá sesión para continuar");
+  // The desktop app is used with a Google account: until the person enters, only the entrance works.
+  if (mustSignIn(user.id) && !openBeforeSignIn(req.nextUrl.pathname)) throw new HttpError(401, "signin_required", SIGN_IN_MESSAGE);
   return user;
 }
 

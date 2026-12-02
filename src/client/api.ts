@@ -36,6 +36,10 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     if (res.status === 401 && data.error === "unauthenticated" && typeof window !== "undefined" && !path.includes("/content")) {
       window.location.href = `/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`;
     }
+    // The desktop app without its Google account (closed from another window): back to the entrance.
+    if (res.status === 401 && data.error === "signin_required" && typeof window !== "undefined" && window.location.pathname !== "/entrar") {
+      window.location.href = "/entrar";
+    }
     throw new ApiError(res.status, String(data.error ?? "error"), String(data.message ?? `Error ${res.status}`), data);
   }
   if (res.status === 204) return undefined as T;

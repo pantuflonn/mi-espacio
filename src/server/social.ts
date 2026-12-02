@@ -19,7 +19,7 @@ export const USERNAME_MAX = 20;
 const RESERVED = new Set([
   "admin", "administrador", "administracion", "moderador", "moderacion", "soporte", "ayuda", "sistema", "root", "api", "app",
   "perfil", "login", "ajustes", "conexiones", "buscar", "carpeta", "carpetas", "documento", "documentos", "inicio",
-  "miespacio", "mi.espacio", "mi_espacio", "null", "undefined", "usuario.local", "anonimo",
+  "miespacio", "mi.espacio", "mi_espacio", "null", "undefined", "usuario.local", "anonimo", "miiseik",
 ]);
 
 /** Why a username can't be used (in plain words), or null when it's fine. Expects it lowercased. */
@@ -76,13 +76,19 @@ export function usernameOf(user: Pick<User, "id" | "name" | "email">): string {
   return (db().prepare("SELECT username FROM users WHERE id = ?").get(user.id) as { username: string }).username;
 }
 
-export function setUsername(user: User, raw: unknown): string {
+/** The username asked for, checked (format, reserved words, another account here) but not saved. */
+export function checkUsername(user: User, raw: unknown): string {
   if (typeof raw !== "string") throw badRequest("Falta el nombre de usuario");
   const name = raw.trim().replace(/^@+/, "").toLowerCase();
   const problem = usernameProblem(name);
   if (problem) throw badRequest(problem);
   const owner = takenBy(name);
   if (owner && owner !== user.id) throw new HttpError(409, "username_taken", "Ese nombre de usuario ya lo usa otra cuenta");
+  return name;
+}
+
+export function setUsername(user: User, raw: unknown): string {
+  const name = checkUsername(user, raw);
   usernameOf(user);
   try {
     db().prepare("UPDATE users SET username = ? WHERE id = ?").run(name, user.id);

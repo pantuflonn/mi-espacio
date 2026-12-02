@@ -8,6 +8,9 @@ import { usernameOf } from "./social";
 import { storageWhere } from "./storage-choice";
 import type { SessionDTO } from "@/shared/types";
 import { profileOf, profileSetupDone, sidebarAutoHideOf, themeOf } from "./profile";
+import { cloudEnabled, cloudLoginRequired } from "./cloud/config";
+import { CLOUD_PROVIDER } from "./cloud/gate";
+import { getConnection } from "./connections/store";
 
 /** The signed-in user for a server component (pages and layouts), or null. */
 export async function serverUser(): Promise<User | null> {
@@ -20,6 +23,8 @@ export async function serverUser(): Promise<User | null> {
 export function sessionDTO(user: User): SessionDTO {
   const local = config.storageMode === "local";
   resumePending(user.id);
+  const cloud = getConnection(user.id, CLOUD_PROVIDER);
+  const cloudRequired = cloudLoginRequired();
   return {
     user,
     storageMode: config.storageMode,
@@ -35,10 +40,12 @@ export function sessionDTO(user: User): SessionDTO {
     login: loginMode(),
     account: loginMode() === "google" || isRealAccount(user),
     desktop: isDesktop(),
+    cloud: { required: cloudRequired, connected: cloudEnabled() && !!cloud, email: cloud?.accountName || null },
     isAdmin: isAdmin(user),
     username: usernameOf(user),
     googleConfigured: googleConfigured(),
     driveSaveAll: local && saveAllOn(user.id),
-    profileSetup: loginMode() !== "google" || profileSetupDone(user),
+    // With accounts (Google sign-in, or the desktop app's required entrance) the first time asks for the name.
+    profileSetup: (loginMode() !== "google" && !cloudRequired) || profileSetupDone(user),
   };
 }

@@ -1,0 +1,352 @@
+/**
+ * The desktop app with its Google account (2-dic): entering is required, the session stays on the
+ * PC (also without internet), a PC used without an account becomes that Google account's, the
+ * profile goes to the cloud, and people are found and followed there, from any PC. Supabase is
+ * simulated (fetch), with the same rules the database applies to these requests.
+ */
+process.env.STORAGE_MODE = "local";
+process.env.ALLOW_LOCAL_MODE = "1";
+process.env.LOGIN = "off";
+process.env.MI_ESPACIO_ESCRITORIO = "1";
+process.env.APP_URL = "http://localhost:47100";
+process.env.SUPABASE_URL = "https://nube.test";
+process.env.SUPABASE_PUBLISHABLE_KEY = "sb_publishable_prueba";
+delete process.env.SOCIAL_LOGIN;
+delete process.env.SOCIAL_CLOUD;
+delete process.env.MI_ESPACIO_SUPERVISED;
+delete process.env.MI_ESPACIO_VERSION;
+import "./setup";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import type { NextRequest } from "next/server";
+
+const ME = "11111111-1111-4111-8111-111111111111";
+const BEA = "22222222-2222-4222-8222-222222222222";
+const CAR = "33333333-3333-4333-8333-333333333333";
+
+interface Profile {
+  id: string;
+  username: string;
+  display_name: string;
+  avatar_url: string | null;
+  private: boolean;
+  created_at: string;
+}
+
+const cloud = {
+  offline: false,
+  profiles: new Map<string, Profile>([
+    [BEA, { id: BEA, username: "bea.ruiz", display_name: "Beatriz Ruiz", avatar_url: "https://lh3.googleusercontent.com/a/bea", private: false, created_at: "2026-12-01T10:00:00Z" }],
+    [CAR, { id: CAR, username: "carla", display_name: "Carla", avatar_url: "https://otro.example/carla.png", private: true, created_at: "2026-12-01T11:00:00Z" }],
+  ]),
+  bios: new Map<string, string>([[CAR, "Solo para quienes me siguen"]]),
+  follows: [] as { follower_id: string; followee_id: string; created_at: string }[],
+  requests: [] as { requester_id: string; target_id: string; created_at: string }[],
+  blocks: [] as { blocker_id: string; blocked_id: string; created_at: string }[],
+  codes: new Map<string, { challenge: string; user: Record<string, unknown> }>(),
+  refresh: new Map<string, string>(),
+};
+
+const respond = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const eq = (url: URL, key: string) => (url.searchParams.get(key) ?? "").replace(/^eq\./, "");
+const like = (pattern: string) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/_/g, ".")}$`, "i");
+const pick = (p: Profile | undefined) => p ?? null;
+const denied = () => respond(403, { code: "42501", message: "new row violates row-level security policy" });
+
+globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
+  if (cloud.offline) throw new TypeError("fetch failed");
+  const url = new URL(String(input));
+  const headers = Object.fromEntries(new Headers(init.headers).entries());
+  assert.equal(headers.apikey, "sb_publishable_prueba");
+  const me = (headers.authorization ?? "").replace(/^Bearer a-/, "").replace(/-\d+$/, "");
+  const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+  const method = init.method ?? "GET";
+  const path = url.pathname;
+  const grant = url.searchParams.get("grant_type");
+  const rep = (headers.prefer ?? "").includes("return=representation");
+
+  if (path === "/auth/v1/token" && grant === "pkce") {
+    const c = cloud.codes.get(String(body.auth_code));
+    if (!c || crypto.createHash("sha256").update(String(body.code_verifier)).digest("base64url") !== c.challenge) return respond(400, { error: "invalid_grant" });
+    const uid = String(c.user.id);
+    cloud.refresh.set(`r-${uid}-1`, uid);
+    return respond(200, { access_token: `a-${uid}-1`, refresh_token: `r-${uid}-1`, expires_in: 3600, user: c.user });
+  }
+  if (path === "/auth/v1/token" && grant === "refresh_token") {
+    const uid = cloud.refresh.get(String(body.refresh_token));
+    if (!uid) return respond(400, { error: "invalid_grant", error_description: "Invalid Refresh Token: Already Used" });
+    cloud.refresh.delete(String(body.refresh_token));
+    cloud.refresh.set(`r-${uid}-2`, uid);
+    return respond(200, { access_token: `a-${uid}-2`, refresh_token: `r-${uid}-2`, expires_in: 3600, user: { id: uid } });
+  }
+  if (path === "/auth/v1/logout") return new Response(null, { status: 204 });
+  if (path === "/rest/v1/app_config") return respond(200, []);
+  assert.ok(me, `${method} ${path}: as the person, so Row Level Security applies`);
+
+  if (path === "/rest/v1/profiles" && method === "GET") {
+    const or = url.searchParams.get("or");
+    if (or) {
+      const m = /^\(username\.ilike\.([^,]+),display_name\.ilike\.([^)]+)\)$/.exec(or);
+      assert.ok(m, `search: ${or}`);
+      const re = like(m[1]);
+      return respond(200, [...cloud.profiles.values()].filter((p) => re.test(p.username) || re.test(p.display_name)));
+    }
+    const p = cloud.profiles.get(eq(url, "id"));
+    return respond(200, p ? [p] : []);
+  }
+  if (path === "/rest/v1/profiles" && method === "POST") {
+    if ([...cloud.profiles.values()].some((p) => p.username === body.username)) return respond(409, { code: "23505", message: 'duplicate key value violates unique constraint "profiles_username_key"' });
+    cloud.profiles.set(String(body.id), { avatar_url: null, created_at: "2026-12-02T12:00:00Z", ...(body as Partial<Profile>) } as Profile);
+    return respond(201);
+  }
+  if (path === "/rest/v1/profiles" && method === "PATCH") {
+    assert.equal(eq(url, "id"), me, "only one's own profile");
+    if (body.username && [...cloud.profiles.values()].some((p) => p.username === body.username && p.id !== me)) {
+      return respond(409, { code: "23505", message: 'duplicate key value violates unique constraint "profiles_username_key"' });
+    }
+    const p = cloud.profiles.get(me)!;
+    const wasPrivate = p.private;
+    Object.assign(p, body);
+    if (wasPrivate && !p.private) {
+      for (const r of cloud.requests.filter((x) => x.target_id === me)) cloud.follows.push({ follower_id: r.requester_id, followee_id: me, created_at: r.created_at });
+      cloud.requests = cloud.requests.filter((x) => x.target_id !== me);
+    }
+    return respond(204);
+  }
+  if (path === "/rest/v1/profile_details") {
+    const id = eq(url, "user_id") || String(body.user_id);
+    if (method === "GET") {
+      const owner = cloud.profiles.get(id);
+      const canSee = id === me || (owner && (!owner.private || cloud.follows.some((f) => f.follower_id === me && f.followee_id === id)));
+      return respond(200, canSee && cloud.bios.has(id) ? [{ bio: cloud.bios.get(id) }] : []);
+    }
+    assert.equal(id, me, "only one's own bio");
+    if (method === "PATCH") {
+      if (!cloud.bios.has(me)) return respond(200, []);
+      cloud.bios.set(me, String(body.bio));
+      return respond(200, [{ user_id: me }]);
+    }
+    cloud.bios.set(me, String(body.bio));
+    return respond(201);
+  }
+  if (path === "/rest/v1/rpc/follow_counts") {
+    const id = String(body.p_user);
+    return respond(200, [{ followers: cloud.follows.filter((f) => f.followee_id === id).length, following: cloud.follows.filter((f) => f.follower_id === id).length }]);
+  }
+
+  const embed = (url.searchParams.get("select") ?? "").includes("p:profiles");
+  if (path === "/rest/v1/follows") {
+    if (method === "GET" && embed) {
+      const followers = url.searchParams.has("followee_id");
+      const id = followers ? eq(url, "followee_id") : eq(url, "follower_id");
+      const rows = cloud.follows.filter((f) => (followers ? f.followee_id : f.follower_id) === id);
+      return respond(200, rows.map((f) => ({ created_at: f.created_at, p: pick(cloud.profiles.get(followers ? f.follower_id : f.followee_id)) })));
+    }
+    if (method === "GET") return respond(200, cloud.follows.filter((f) => f.follower_id === me || f.followee_id === me));
+    if (method === "POST") {
+      const target = cloud.profiles.get(String(body.followee_id));
+      const asking = body.follower_id === me && target && !target.private;
+      const accepting = body.followee_id === me && cloud.requests.some((r) => r.requester_id === body.follower_id && r.target_id === me);
+      if (!asking && !accepting) return denied();
+      if (!cloud.follows.some((f) => f.follower_id === body.follower_id && f.followee_id === body.followee_id)) {
+        cloud.follows.push({ follower_id: String(body.follower_id), followee_id: String(body.followee_id), created_at: new Date().toISOString() });
+      }
+      cloud.requests = cloud.requests.filter((r) => !(r.requester_id === body.follower_id && r.target_id === body.followee_id));
+      return respond(201);
+    }
+    const [a, b] = [eq(url, "follower_id"), eq(url, "followee_id")];
+    if (a !== me && b !== me) return respond(200, []);
+    const gone = cloud.follows.filter((f) => f.follower_id === a && f.followee_id === b);
+    cloud.follows = cloud.follows.filter((f) => !gone.includes(f));
+    return rep ? respond(200, gone) : respond(204);
+  }
+  if (path === "/rest/v1/follow_requests") {
+    if (method === "GET" && embed) {
+      const rows = cloud.requests.filter((r) => r.target_id === eq(url, "target_id") && r.target_id === me);
+      return respond(200, rows.map((r) => ({ created_at: r.created_at, p: pick(cloud.profiles.get(r.requester_id)) })));
+    }
+    if (method === "GET") return respond(200, cloud.requests.filter((r) => r.requester_id === me || r.target_id === me));
+    if (method === "POST") {
+      if (body.requester_id !== me || !cloud.profiles.get(String(body.target_id))?.private) return denied();
+      cloud.requests.push({ requester_id: me, target_id: String(body.target_id), created_at: new Date().toISOString() });
+      return respond(201);
+    }
+    const [a, b] = [eq(url, "requester_id"), eq(url, "target_id")];
+    const gone = cloud.requests.filter((r) => r.requester_id === a && r.target_id === b && (a === me || b === me));
+    cloud.requests = cloud.requests.filter((r) => !gone.includes(r));
+    return rep ? respond(200, gone) : respond(204);
+  }
+  if (path === "/rest/v1/blocks") {
+    if (method === "GET" && embed) return respond(200, cloud.blocks.filter((b) => b.blocker_id === me).map((b) => ({ created_at: b.created_at, p: pick(cloud.profiles.get(b.blocked_id)) })));
+    if (method === "GET") return respond(200, cloud.blocks.filter((b) => b.blocker_id === me));
+    if (method === "POST") {
+      cloud.blocks.push({ blocker_id: me, blocked_id: String(body.blocked_id), created_at: new Date().toISOString() });
+      const x = String(body.blocked_id);
+      cloud.follows = cloud.follows.filter((f) => !((f.follower_id === me && f.followee_id === x) || (f.follower_id === x && f.followee_id === me)));
+      return respond(201);
+    }
+    cloud.blocks = cloud.blocks.filter((b) => !(b.blocker_id === me && b.blocked_id === eq(url, "blocked_id")));
+    return respond(204);
+  }
+  return respond(404, { message: `no simulado: ${method} ${path}${url.search}` });
+}) as typeof fetch;
+
+/** A request from the app's own window (same origin), as the routes receive it. */
+function request(path: string, method = "GET", body?: unknown): NextRequest {
+  const headers = new Headers(method === "GET" ? {} : { origin: "http://localhost:47100", "content-type": "application/json" });
+  return { method, headers, nextUrl: new URL(`http://localhost:47100${path}`), cookies: { get: () => undefined }, json: async () => body } as unknown as NextRequest;
+}
+
+type Handler = (req: NextRequest, ctx: never) => Promise<Response> | Response;
+async function call<T>(handler: Handler, path: string, method = "GET", body?: unknown, id?: string): Promise<{ status: number; data: T }> {
+  const res = await handler(request(path, method, body), (id ? { params: Promise.resolve({ id }) } : undefined) as never);
+  const text = await res.text();
+  return { status: res.status, data: (text ? JSON.parse(text) : null) as T };
+}
+
+test("a new PC: until the person enters with Google, only the entrance works", async () => {
+  const { localUser } = await import("../../src/server/session");
+  const { mustSignIn } = await import("../../src/server/cloud/gate");
+  const { sessionDTO } = await import("../../src/server/server-user");
+  const u = localUser();
+  assert.equal(u.email, "local@localhost", "nobody used this PC before");
+  assert.equal(mustSignIn(u.id), true);
+  const s = sessionDTO(u);
+  assert.deepEqual(s.cloud, { required: true, connected: false, email: null });
+  const folders = await call<{ error: string }>((await import("../../src/app/api/folders/route")).GET as Handler, "/api/folders");
+  assert.equal(folders.status, 401);
+  assert.equal(folders.data.error, "signin_required");
+  const social = await call<{ required: boolean; connected: boolean }>((await import("../../src/app/api/social/route")).GET as Handler, "/api/social");
+  assert.equal(social.status, 200, "the entrance asks the server whether it's done");
+  assert.equal(social.data.required, true);
+  assert.equal(social.data.connected, false);
+});
+
+test("entering: the PC becomes the Google account's, and the session stays (closing the app, restarting, without internet)", async () => {
+  const { localUser } = await import("../../src/server/session");
+  const { mustSignIn } = await import("../../src/server/cloud/gate");
+  const { socialStartUrl, finishSocialLogin, socialStatus, cloudSession } = await import("../../src/server/cloud/session");
+  const { sessionDTO } = await import("../../src/server/server-user");
+  const { usernameOf } = await import("../../src/server/social");
+  const { db } = await import("../../src/server/db");
+  const u = localUser();
+  const start = new URL(socialStartUrl(u, "/"));
+  cloud.codes.set("c1", {
+    challenge: start.searchParams.get("code_challenge")!,
+    user: { id: ME, email: "Yo@Gmail.com", user_metadata: { avatar_url: "https://lh3.googleusercontent.com/a/yo" }, app_metadata: { provider: "google", providers: ["google"] } },
+  });
+  const state = new URL(start.searchParams.get("redirect_to")!).searchParams.get("state")!;
+  assert.equal(await finishSocialLogin(u, new URLSearchParams({ state, code: "c1" })), "/");
+
+  const me = localUser();
+  assert.equal(me.id, u.id, "the same account: its documents stay");
+  assert.equal(me.email, "yo@gmail.com", "now with the Google account's email");
+  assert.equal(mustSignIn(me.id), false);
+  const s = sessionDTO(me);
+  assert.equal(s.account, true);
+  assert.deepEqual(s.cloud, { required: true, connected: true, email: "yo@gmail.com" });
+  assert.equal(s.profileSetup, false, "then it asks for the name and @username once");
+  assert.equal(cloud.profiles.get(ME)?.username, usernameOf(me), "the @username here is the cloud's");
+
+  // Nothing of it lives in memory: the PC's database keeps it, so closing the app or restarting changes nothing.
+  assert.ok(db().prepare("SELECT 1 FROM connections WHERE user_id = ? AND provider = 'miiseik'").get(me.id));
+  // Expired token and no internet: the session is kept (it renews when there's internet again).
+  db().prepare("UPDATE connections SET access_expires_at = 1 WHERE provider = 'miiseik'").run();
+  cloud.offline = true;
+  await assert.rejects(cloudSession(me), /conexión a internet/);
+  cloud.offline = false;
+  assert.equal(socialStatus(me).error, null, "not marked as expired");
+  assert.equal(mustSignIn(me.id), false, "and the app still opens");
+  assert.deepEqual(await cloudSession(me), { token: `a-${ME}-2`, uid: ME });
+});
+
+test("the profile chosen the first time goes to the cloud; a @username taken there is refused", async () => {
+  const { PATCH } = await import("../../src/app/api/profile/route");
+  const { localUser } = await import("../../src/server/session");
+  const { usernameOf } = await import("../../src/server/social");
+  const { sessionDTO } = await import("../../src/server/server-user");
+  const before = usernameOf(localUser());
+  const taken = await call<{ message: string }>(PATCH as Handler, "/api/profile", "PATCH", { name: "Yo Mismo", username: "bea.ruiz", setup: true });
+  assert.equal(taken.status, 409);
+  assert.match(taken.data.message, /ya lo usa otra cuenta/);
+  assert.equal(usernameOf(localUser()), before, "nothing changed here");
+  assert.equal(sessionDTO(localUser()).profileSetup, false);
+
+  const ok = await call<{ username: string }>(PATCH as Handler, "/api/profile", "PATCH", { name: "Yo Mismo", username: "yo.mismo", setup: true });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.username, "yo.mismo");
+  assert.equal(cloud.profiles.get(ME)?.username, "yo.mismo");
+  assert.equal(cloud.profiles.get(ME)?.display_name, "Yo Mismo");
+  assert.equal(sessionDTO(localUser()).profileSetup, true);
+  await call(PATCH as Handler, "/api/profile", "PATCH", { bio: "Escribo apuntes." });
+  assert.equal(cloud.bios.get(ME), "Escribo apuntes.");
+});
+
+test("finding friends: everyone with Miiseik, by name or @username, from any PC", async () => {
+  const { GET } = await import("../../src/app/api/people/route");
+  type P = { id: string; username: string; displayName: string; avatarUrl: string | null; isMe: boolean; iFollow: boolean; private: boolean };
+  const bea = await call<P[]>(GET as Handler, "/api/people?q=beatriz");
+  assert.deepEqual(bea.data, [{ id: BEA, username: "bea.ruiz", displayName: "Beatriz Ruiz", avatarUrl: "https://lh3.googleusercontent.com/a/bea", isMe: false, iFollow: false, private: false, requested: false }]);
+  assert.equal((await call<P[]>(GET as Handler, "/api/people?q=%40bea.ruiz")).data[0]?.id, BEA, "by @username, dot included");
+  const carla = (await call<P[]>(GET as Handler, "/api/people?q=car")).data;
+  assert.equal(carla[0]?.id, CAR);
+  assert.equal(carla[0]?.private, true);
+  assert.equal(carla[0]?.avatarUrl, null, "only Google's photos load in the app");
+  assert.equal((await call<P[]>(GET as Handler, "/api/people?q=yo%20mis")).data[0]?.isMe, true);
+  assert.deepEqual((await call<P[]>(GET as Handler, "/api/people?q=%28%29%2C")).data, [], "nothing to search");
+});
+
+test("following: a public profile at once, a private one asks; requests to follow you are answered here", async () => {
+  type Profile = { id: string; iFollow: boolean; requested: boolean; canSee: boolean; bio: string; followers: number; following: number; pendingRequests: number };
+  const follow = await import("../../src/app/api/people/[id]/follow/route");
+  const person = await import("../../src/app/api/people/[id]/route");
+  const b = await call<Profile>(follow.POST as Handler, `/api/people/${BEA}/follow`, "POST", undefined, BEA);
+  assert.equal(b.status, 200);
+  assert.equal(b.data.iFollow, true);
+  assert.equal(b.data.followers, 1);
+
+  const c = await call<Profile>(follow.POST as Handler, `/api/people/${CAR}/follow`, "POST", undefined, CAR);
+  assert.equal(c.data.iFollow, false);
+  assert.equal(c.data.requested, true, "a private profile: a request");
+  assert.equal(c.data.canSee, false);
+  assert.equal(c.data.bio, "");
+  // Carla accepts (from her PC).
+  cloud.requests = cloud.requests.filter((r) => r.requester_id !== ME);
+  cloud.follows.push({ follower_id: ME, followee_id: CAR, created_at: new Date().toISOString() });
+  const seen = await call<Profile>(person.GET as Handler, `/api/people/${CAR}`, "GET", undefined, CAR);
+  assert.equal(seen.data.canSee, true);
+  assert.equal(seen.data.bio, "Solo para quienes me siguen");
+
+  // My profile turns private; Beatriz asks to follow it (she already did? no: she doesn't follow me yet).
+  const { PATCH } = await import("../../src/app/api/profile/route");
+  await call(PATCH as Handler, "/api/profile", "PATCH", { private: true });
+  assert.equal(cloud.profiles.get(ME)?.private, true);
+  cloud.requests.push({ requester_id: BEA, target_id: ME, created_at: new Date().toISOString() });
+  const requests = await import("../../src/app/api/follow-requests/route");
+  const list = await call<{ id: string }[]>(requests.GET as Handler, "/api/follow-requests");
+  assert.deepEqual(list.data.map((p) => p.id), [BEA]);
+  const { localUser } = await import("../../src/server/session");
+  const own = await call<Profile>(person.GET as Handler, `/api/people/${localUser().id}`, "GET", undefined, localUser().id);
+  assert.equal(own.data.pendingRequests, 1);
+  assert.equal(own.data.following, 2, "my own profile counts from the cloud");
+  const answer = await import("../../src/app/api/follow-requests/[id]/route");
+  const after = await call<unknown[]>(answer.POST as Handler, `/api/follow-requests/${BEA}`, "POST", undefined, BEA);
+  assert.deepEqual(after.data, []);
+  assert.ok(cloud.follows.some((f) => f.follower_id === BEA && f.followee_id === ME), "accepted");
+  const followers = await import("../../src/app/api/people/[id]/followers/route");
+  const mine = await call<{ id: string }[]>(followers.GET as Handler, `/api/people/${localUser().id}/followers`, "GET", undefined, localUser().id);
+  assert.deepEqual(mine.data.map((p) => p.id), [BEA]);
+});
+
+test("closing the session: the entrance again (the documents stay on the PC)", async () => {
+  const { localUser } = await import("../../src/server/session");
+  const { mustSignIn } = await import("../../src/server/cloud/gate");
+  const social = await import("../../src/app/api/social/route");
+  const r = await call<{ connected: boolean; required: boolean }>(social.DELETE as Handler, "/api/social", "DELETE");
+  assert.equal(r.data.connected, false);
+  assert.equal(r.data.required, true);
+  assert.equal(mustSignIn(localUser().id), true);
+  assert.equal(localUser().email, "yo@gmail.com", "still this person's PC");
+});

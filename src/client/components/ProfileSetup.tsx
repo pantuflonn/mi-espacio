@@ -68,7 +68,9 @@ function SetupForm({ session }: { session: SessionDTO }) {
     <main className="login">
       <form className="login__box setup-profile" onSubmit={submit} style={{ width: "min(520px, 100%)" }}>
         <h1>Tu perfil en {APP_NAME}</h1>
-        <p>Elegí cómo te ven los demás. No usamos el nombre ni la foto de tu cuenta de Google, y lo que pongas acá no cambia nada en Google.</p>
+        <p>
+          Elegí cómo te ven los demás: con tu nombre o tu @usuario te encuentran tus amigos. Lo que pongas acá no cambia nada en tu cuenta de Google.
+        </p>
         {error && <div className="notice notice--error">{error}</div>}
         <div className="setup-profile__photo">
           <Avatar profile={{ displayName: name.trim() || "?", avatarUrl: preview, hasOwnAvatar: !!preview }} size={84} />

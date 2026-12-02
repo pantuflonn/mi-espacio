@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { APP_NAME } from "@/shared/brand";
 import type { ProfileDTO } from "@/shared/types";
 import { api, errorMessage } from "../api";
 import { prepareCover } from "../image";
@@ -125,7 +126,15 @@ export function ProfileButton() {
             </div>
             <div>
               <dt>Cuenta</dt>
-              <dd>{!hasAccount ? "sin inicio de sesión (solo esta PC)" : session.desktop ? "Google · se abre directo en esta PC" : "Google"}</dd>
+              <dd>
+                {session.cloud.connected
+                  ? "Google · sesión guardada en esta PC"
+                  : !hasAccount
+                    ? "sin inicio de sesión (solo esta PC)"
+                    : session.desktop
+                      ? "Google · se abre directo en esta PC"
+                      : "Google"}
+              </dd>
             </div>
             <div>
               <dt>Firma en comentarios del editor</dt>
@@ -163,6 +172,19 @@ export function ProfileButton() {
                   if (sync.hasPending() && !window.confirm(`Hay cambios que todavía no se subieron a ${storageName(session)}. Se subirán la próxima vez que entres desde este navegador. ¿Cerrar sesión?`)) return;
                   await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
                   window.location.href = "/login";
+                }}
+              >
+                Cerrar sesión
+              </button>
+            )}
+            {!signedIn && session.cloud.required && session.cloud.connected && (
+              <button
+                type="button"
+                className="btn btn--small"
+                onClick={async () => {
+                  if (!window.confirm(`¿Cerrar sesión? Para volver a usar ${APP_NAME} vas a tener que entrar con Google de nuevo. Tus documentos siguen en esta PC.`)) return;
+                  await api("/api/social", { method: "DELETE" }).catch(() => undefined);
+                  window.location.href = "/entrar";
                 }}
               >
                 Cerrar sesión

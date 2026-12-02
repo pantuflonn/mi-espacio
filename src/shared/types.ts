@@ -240,6 +240,11 @@ export interface SessionDTO {
   account: boolean;
   /** The desktop app: it opens directly with this PC's account, without a sign-in screen or sessions. */
   desktop: boolean;
+  /**
+   * The desktop app's Google account (Supabase): required to use the app, and kept on this PC until
+   * the person closes it. People, follows and search come from the cloud while it's on.
+   */
+  cloud: { required: boolean; connected: boolean; email: string | null };
   /** The administrator: the only account that configures the app's services, sign-up and moderation. */
   isAdmin: boolean;
   username: string;
@@ -254,6 +259,8 @@ export interface SessionDTO {
 export interface SocialStatusDTO {
   /** Available here (the desktop app). */
   enabled: boolean;
+  /** Entering with Google is required to use the app (the desktop app, since 2-dic). */
+  required: boolean;
   connected: boolean;
   /** The Google account they entered with. */
   email: string | null;

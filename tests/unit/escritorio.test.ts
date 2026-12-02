@@ -41,8 +41,16 @@ test("desktop app: it opens directly, and the PC's only account still shows as t
     assert.equal(s.user.email, "ana@example.com");
     const { GET } = await import("../../src/app/api/account/route");
     const req = { method: "GET", headers: new Headers(), nextUrl: new URL("http://localhost:47100/api/account") } as unknown as NextRequest;
+    // The desktop app is used with the Google account: before entering, only the entrance answers.
+    assert.equal(s.cloud.required, true);
+    const before = await GET(req, undefined as never);
+    assert.equal(before.status, 401);
+    assert.equal(((await before.json()) as { error: string }).error, "signin_required");
+    const { saveConnection, deleteConnection } = await import("../../src/server/connections/store");
+    saveConnection(localUser().id, "miiseik", { accountId: "11111111-1111-4111-8111-111111111111", accountName: "ana@example.com", tokens: { access: "a", refresh: "r", expiresIn: 3600 } });
     const account = (await (await GET(req, undefined as never)).json()) as { email: string | null; login: string };
     assert.equal(account.email, "ana@example.com", "Ajustes › Cuenta shows the email");
+    deleteConnection(localUser().id, "miiseik");
     // Google's sign-in would finish in the browser and leave the session there, not in the app.
     const { enableGoogleLogin } = await import("../../src/server/setup");
     assert.throws(() => enableGoogleLogin(req, localUser()), /ya se abre con tu cuenta/);

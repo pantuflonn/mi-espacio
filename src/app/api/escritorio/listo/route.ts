@@ -11,7 +11,7 @@ const SERVICES: Record<string, string> = {
   steam: "Steam",
 };
 
-/** Lo social is not a connection: it has its own words and lives in Ajustes › Cuenta. */
+/** The Google account of the app (Supabase) is not a connection: it has its own words. */
 const SOCIAL = "social";
 
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
@@ -26,11 +26,15 @@ export function GET(req: NextRequest) {
   const social = params.get("servicio") === SOCIAL;
   const service = SERVICES[params.get("servicio") ?? ""] ?? "El servicio";
   const error = params.get("error");
-  const where = social ? "Ajustes › Cuenta" : "Conexiones";
-  const title = error ? (social ? "No se pudo entrar a lo social" : "No se pudo conectar") : social ? `Entraste a lo social de ${APP_NAME}` : `${service} quedó conectado`;
+  // Entering with Google (the account of the app) has its own words: the app goes in by itself.
+  const title = error ? (social ? "No se pudo entrar" : "No se pudo conectar") : social ? `Entraste a ${APP_NAME}` : `${service} quedó conectado`;
   const text = error
-    ? `${escape(error)} Volvé a ${escape(APP_NAME)} y probá de nuevo desde ${where}.`
-    : `Ya podés volver a ${escape(APP_NAME)}: lo vas a ver en ${where}. Esta pestaña se puede cerrar.`;
+    ? social
+      ? `${escape(error)} Volvé a ${escape(APP_NAME)} y probá de nuevo.`
+      : `${escape(error)} Volvé a ${escape(APP_NAME)} y probá de nuevo desde Conexiones.`
+    : social
+      ? `Ya podés volver a ${escape(APP_NAME)}: entra solo y la sesión queda guardada en tu PC. Esta pestaña se puede cerrar.`
+      : `Ya podés volver a ${escape(APP_NAME)}: lo vas a ver en Conexiones. Esta pestaña se puede cerrar.`;
   const html = `<!doctype html>
 <html lang="es">
 <head>
