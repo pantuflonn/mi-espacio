@@ -4,6 +4,7 @@ import { usernameOf } from "./social";
 import { ensureWorkspace, getPreference, setPreference } from "./workspace";
 import { db } from "./db";
 import type { ProfileDTO, ThemePref } from "@/shared/types";
+import { PROFILE_FILE_MAX_BYTES, megabytes } from "@/shared/limits";
 
 /**
  * The user's profile: display name, photo, banner, background and theme. Stored as preferences; the
@@ -15,8 +16,15 @@ import type { ProfileDTO, ThemePref } from "@/shared/types";
  */
 
 const IMAGE_TYPES = new Set(["image/webp", "image/jpeg", "image/png", "image/gif", "image/avif"]);
-const MAX_AVATAR_BYTES = 4 * 1024 * 1024;
-const MAX_LOOK_BYTES = 8 * 1024 * 1024;
+
+/** The photo, the banner and the background are seen from every PC: each can weigh up to 5 MB. */
+function tooHeavy(what: string, bytes: number): HttpError {
+  return new HttpError(
+    413,
+    "too_heavy",
+    `${what} pesa ${megabytes(bytes)} y lo que se muestra en tu perfil puede pesar hasta ${megabytes(PROFILE_FILE_MAX_BYTES)}. Elegí una más liviana.`,
+  );
+}
 const COLOR = /^#[0-9a-f]{6}$/i;
 
 export function profileOf(user: User): ProfileDTO {
@@ -107,7 +115,7 @@ async function imageContent(user: User, key: "avatar" | LookPart, missing: strin
 
 export async function setAvatar(user: User, bytes: Buffer, mime: string): Promise<ProfileDTO> {
   if (!IMAGE_TYPES.has(mime)) throw badRequest("La foto tiene que ser una imagen (WebP, JPEG, PNG, GIF o AVIF)");
-  if (bytes.length > MAX_AVATAR_BYTES) throw new HttpError(413, "too_large", "La foto supera los 4 MB");
+  if (bytes.length > PROFILE_FILE_MAX_BYTES) throw tooHeavy("La foto", bytes.length);
   await storeImage(user, "avatar", "perfil", bytes, mime);
   return profileOf(user);
 }
@@ -142,7 +150,7 @@ function lookOf(user: User, part: LookPart): { url: string | null; color: string
 
 async function setLookImage(user: User, part: LookPart, bytes: Buffer, mime: string) {
   if (!IMAGE_TYPES.has(mime)) throw badRequest(`${LOOK[part].label} tiene que ser una imagen (WebP, JPEG, PNG, GIF o AVIF)`);
-  if (bytes.length > MAX_LOOK_BYTES) throw new HttpError(413, "too_large", `La imagen ${LOOK[part].of} supera los 8 MB`);
+  if (bytes.length > PROFILE_FILE_MAX_BYTES) throw tooHeavy(`La imagen ${LOOK[part].of}`, bytes.length);
   await storeImage(user, part, LOOK[part].file, bytes, mime);
 }
 

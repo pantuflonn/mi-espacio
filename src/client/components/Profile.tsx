@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { APP_NAME } from "@/shared/brand";
 import type { ProfileDTO } from "@/shared/types";
+import { PROFILE_FILE_MAX_BYTES } from "@/shared/limits";
 import { api, errorMessage } from "../api";
 import { prepareCover } from "../image";
 import { sync } from "../editor/sync";
@@ -204,7 +205,7 @@ export function ProfileButton() {
               if (!file) return;
               setBusy(true);
               try {
-                const blob = await prepareCover(file, 512);
+                const blob = await prepareCover(file, 512, { maxBytes: PROFILE_FILE_MAX_BYTES, what: "La foto" });
                 setProfile(await api<ProfileDTO>("/api/profile/avatar", { method: "PUT", headers: { "Content-Type": blob.type || file.type }, body: blob }));
                 toast.info("Foto de perfil actualizada");
               } catch (err) {

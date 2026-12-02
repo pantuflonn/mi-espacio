@@ -11,6 +11,7 @@ process.env.MI_ESPACIO_ESCRITORIO = "1";
 process.env.APP_URL = "http://localhost:47100";
 process.env.SUPABASE_URL = "https://nube.test";
 process.env.SUPABASE_PUBLISHABLE_KEY = "sb_publishable_prueba";
+process.env.MIISEIK_FILES_URL = "https://archivos.test";
 delete process.env.SOCIAL_LOGIN;
 delete process.env.SOCIAL_CLOUD;
 delete process.env.MI_ESPACIO_SUPERVISED;
@@ -46,7 +47,12 @@ const cloud = {
   blocks: [] as { blocker_id: string; blocked_id: string; created_at: string }[],
   codes: new Map<string, { challenge: string; user: Record<string, unknown> }>(),
   refresh: new Map<string, string>(),
+  // The files Worker (R2): what each one shows on the profile, and how many times it was downloaded.
+  files: new Map<string, { bytes: Buffer; type: string }>(),
+  fileGets: 0,
 };
+const sha = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex").slice(0, 32);
+const keyOf = (p: Profile | undefined) => p as (Profile & { avatar_key?: string | null; banner_key?: string | null; background_key?: string | null }) | undefined;
 
 const respond = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -59,8 +65,33 @@ globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
   if (cloud.offline) throw new TypeError("fetch failed");
   const url = new URL(String(input));
   const headers = Object.fromEntries(new Headers(init.headers).entries());
-  assert.equal(headers.apikey, "sb_publishable_prueba");
   const me = (headers.authorization ?? "").replace(/^Bearer a-/, "").replace(/-\d+$/, "");
+  if (url.origin === "https://archivos.test") {
+    const key = decodeURIComponent(url.pathname.replace(/^\/f\//, ""));
+    const owner = key.split("/")[0];
+    const method = init.method ?? "GET";
+    if (!me) return respond(401, { error: "Sesión inválida" });
+    if (method === "PUT") {
+      if (owner !== me) return respond(403, { error: "Solo el dueño" });
+      const bytes = Buffer.from(init.body as Uint8Array);
+      if (bytes.length > 5 * 1024 * 1024) return respond(413, { error: "Pesa más de 5 MB" });
+      const part = key.split("/").pop()!.split("-")[0];
+      for (const k of [...cloud.files.keys()]) if (k.startsWith(`${owner}/perfil/${part}-`)) cloud.files.delete(k);
+      cloud.files.set(key, { bytes, type: headers["content-type"] });
+      return respond(201, { key });
+    }
+    if (method === "DELETE") {
+      if (owner !== me) return respond(403, { error: "Solo el dueño" });
+      cloud.files.delete(key);
+      return new Response(null, { status: 204 });
+    }
+    const p = keyOf(cloud.profiles.get(owner));
+    const f = cloud.files.get(key);
+    if (!p || ![p.avatar_key, p.banner_key, p.background_key].includes(key) || !f) return respond(404, { error: "No disponible" });
+    cloud.fileGets++;
+    return new Response(new Uint8Array(f.bytes), { status: 200, headers: { "Content-Type": f.type } });
+  }
+  assert.equal(headers.apikey, "sb_publishable_prueba");
   const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
   const method = init.method ?? "GET";
   const path = url.pathname;
@@ -193,15 +224,30 @@ globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
   return respond(404, { message: `no simulado: ${method} ${path}${url.search}` });
 }) as typeof fetch;
 
-/** A request from the app's own window (same origin), as the routes receive it. */
-function request(path: string, method = "GET", body?: unknown): NextRequest {
-  const headers = new Headers(method === "GET" ? {} : { origin: "http://localhost:47100", "content-type": "application/json" });
-  return { method, headers, nextUrl: new URL(`http://localhost:47100${path}`), cookies: { get: () => undefined }, json: async () => body } as unknown as NextRequest;
+/** A request from the app's own window (same origin), as the routes receive it (a Buffer body is a file). */
+function request(path: string, method = "GET", body?: unknown, type = "application/json"): NextRequest {
+  const file = Buffer.isBuffer(body) ? body : null;
+  const headers = new Headers(method === "GET" ? {} : { origin: "http://localhost:47100", "content-type": file ? type : "application/json", ...(file ? { "content-length": String(file.length) } : {}) });
+  return {
+    method,
+    headers,
+    nextUrl: new URL(`http://localhost:47100${path}`),
+    cookies: { get: () => undefined },
+    json: async () => body,
+    arrayBuffer: async () => (file ? file.buffer.slice(file.byteOffset, file.byteOffset + file.length) : new ArrayBuffer(0)),
+  } as unknown as NextRequest;
+}
+
+/** A PNG of `n` bytes (its signature, then zeros). */
+function png(n: number): Buffer {
+  const b = Buffer.alloc(n);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b);
+  return b;
 }
 
 type Handler = (req: NextRequest, ctx: never) => Promise<Response> | Response;
-async function call<T>(handler: Handler, path: string, method = "GET", body?: unknown, id?: string): Promise<{ status: number; data: T }> {
-  const res = await handler(request(path, method, body), (id ? { params: Promise.resolve({ id }) } : undefined) as never);
+async function call<T>(handler: Handler, path: string, method = "GET", body?: unknown, id?: string, type?: string): Promise<{ status: number; data: T }> {
+  const res = await handler(request(path, method, body, type), (id ? { params: Promise.resolve({ id }) } : undefined) as never);
   const text = await res.text();
   return { status: res.status, data: (text ? JSON.parse(text) : null) as T };
 }
@@ -338,6 +384,75 @@ test("following: a public profile at once, a private one asks; requests to follo
   const followers = await import("../../src/app/api/people/[id]/followers/route");
   const mine = await call<{ id: string }[]>(followers.GET as Handler, `/api/people/${localUser().id}/followers`, "GET", undefined, localUser().id);
   assert.deepEqual(mine.data.map((p) => p.id), [BEA]);
+});
+
+test("photo, banner and background go to the cloud and others see them from any PC, downloaded once", async () => {
+  const banner = await import("../../src/app/api/profile/banner/route");
+  const mine = await call<{ bannerUrl: string | null }>(banner.PUT as Handler, "/api/profile/banner", "PUT", png(2000), undefined, "image/png");
+  assert.equal(mine.status, 200);
+  const key = keyOf(cloud.profiles.get(ME))?.banner_key ?? "";
+  assert.match(key, new RegExp(`^${ME}/perfil/banner-[0-9a-f]{32}\\.png$`), "named after its content");
+  assert.ok(cloud.files.has(key));
+  await call(banner.PATCH as Handler, "/api/profile/banner", "PATCH", { color: "#EA580C" });
+  assert.equal((cloud.profiles.get(ME) as unknown as { banner_color: string }).banner_color, "#ea580c");
+
+  // Over 5 MB: refused here, with the reason; the one before stays.
+  const heavy = await call<{ message: string }>(banner.PUT as Handler, "/api/profile/banner", "PUT", png(5 * 1024 * 1024 + 1), undefined, "image/png");
+  assert.equal(heavy.status, 413);
+  assert.match(heavy.data.message, /La imagen del banner pesa 5,0 MB y lo que se muestra en tu perfil puede pesar hasta 5,0 MB/);
+  assert.equal(keyOf(cloud.profiles.get(ME))?.banner_key, key);
+
+  // Removing it removes it there too.
+  await call(banner.DELETE as Handler, "/api/profile/banner", "DELETE");
+  assert.equal(keyOf(cloud.profiles.get(ME))?.banner_key, null);
+  assert.equal(cloud.files.has(key), false);
+
+  // Beatriz's photo and background, seen from this PC.
+  const face = Buffer.from("foto-de-bea");
+  const wall = Buffer.from("fondo-de-bea");
+  const faceKey = `${BEA}/perfil/avatar-${sha(face)}.webp`;
+  const wallKey = `${BEA}/perfil/background-${sha(wall)}.gif`;
+  cloud.files.set(faceKey, { bytes: face, type: "image/webp" });
+  cloud.files.set(wallKey, { bytes: wall, type: "image/gif" });
+  Object.assign(cloud.profiles.get(BEA)!, { avatar_key: faceKey, background_key: wallKey });
+  const person = await import("../../src/app/api/people/[id]/route");
+  const bea = await call<{ avatarUrl: string; backgroundUrl: string; bannerUrl: string | null }>(person.GET as Handler, `/api/people/${BEA}`, "GET", undefined, BEA);
+  assert.equal(bea.data.avatarUrl, `/api/people/${BEA}/avatar?f=avatar-${sha(face)}.webp`, "her own photo instead of Google's");
+  assert.equal(bea.data.backgroundUrl, `/api/people/${BEA}/background?f=background-${sha(wall)}.gif`);
+  assert.equal(bea.data.bannerUrl, null);
+  const people = await import("../../src/app/api/people/route");
+  assert.equal((await call<{ avatarUrl: string }[]>(people.GET as Handler, "/api/people?q=beatriz")).data[0].avatarUrl, bea.data.avatarUrl, "in the search too");
+
+  const route = await import("../../src/app/api/people/[id]/background/route");
+  const fetchImage = async () => {
+    const res = await (route.GET as Handler)(request(bea.data.backgroundUrl), { params: Promise.resolve({ id: BEA }) } as never);
+    return { status: res.status, type: res.headers.get("content-type"), cache: res.headers.get("cache-control"), bytes: Buffer.from(await res.arrayBuffer()) };
+  };
+  const before = cloud.fileGets;
+  const first = await fetchImage();
+  assert.equal(first.status, 200);
+  assert.equal(first.type, "image/gif");
+  assert.match(first.cache ?? "", /immutable/);
+  assert.deepEqual(first.bytes, wall);
+  const again = await fetchImage();
+  assert.deepEqual(again.bytes, wall);
+  assert.equal(cloud.fileGets, before + 1, "the second time it comes from this PC's copy");
+});
+
+test("covers shown on the profile weigh up to 5 MB; on the PC, any size", async () => {
+  const { localUser } = await import("../../src/server/session");
+  const ws = await import("../../src/server/workspace");
+  const people = await import("../../src/server/people");
+  const me = localUser();
+  const folder = await ws.createFolder(me, "Cuentos");
+  const doc = await ws.createBlankDocument(me, folder.id, "Uno");
+  await ws.setCover(me, "document", doc.id, png(6 * 1024 * 1024), "image/png");
+  await assert.rejects(people.setShowcase(me, [doc.id]), /La portada de «Uno» pesa 6,0 MB/);
+  await assert.rejects(people.setShelfFolders(me, [folder.id]), /La portada de «Uno» \(en «Cuentos»\) pesa 6,0 MB/);
+  await ws.setCover(me, "document", doc.id, png(1000), "image/png");
+  assert.equal((await people.setShowcase(me, [doc.id])).length, 1, "lighter: it goes in");
+  assert.throws(() => people.checkShownCover(me, "document", doc.id, 6 * 1024 * 1024), /sacá el documento de tu perfil/);
+  assert.doesNotThrow(() => people.checkShownCover(me, "folder", folder.id, 6 * 1024 * 1024), "a folder not shown takes any cover");
 });
 
 test("closing the session: the entrance again (the documents stay on the PC)", async () => {

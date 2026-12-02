@@ -1,0 +1,131 @@
+/**
+ * The files Worker (worker/src/index.js) with a simulated R2 bucket and Supabase: only the owner
+ * uploads (token signed with ES256 and checked against the project's public keys), up to 5 MB, one
+ * file per part; reading asks the database whether the viewer sees that profile.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import worker, { MAX_BYTES } from "../../worker/src/index.js";
+
+const SUPABASE = "https://nube.test";
+const ANA = "11111111-1111-4111-8111-111111111111";
+const BRUNO = "22222222-2222-4222-8222-222222222222";
+
+// The project's signing key (Supabase's, simulated) and another one that isn't the project's.
+const newPair = () => crypto.webcrypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]) as Promise<CryptoKeyPair>;
+const keysReady = (async () => {
+  const pair = await newPair();
+  const jwk = { ...(await crypto.webcrypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k1", alg: "ES256", use: "sig", key_ops: ["verify"] };
+  return { pair, jwk, other: await newPair() };
+})();
+
+const b64u = (b: Buffer | Uint8Array | string) => Buffer.from(b).toString("base64url");
+async function token(sub: string, opts: { exp?: number; foreign?: boolean; role?: string } = {}) {
+  const { pair, other } = await keysReady;
+  const head = b64u(JSON.stringify({ alg: "ES256", kid: "k1", typ: "JWT" }));
+  const body = b64u(JSON.stringify({ sub, role: opts.role ?? "authenticated", exp: opts.exp ?? Math.floor(Date.now() / 1000) + 3600 }));
+  const sig = await crypto.webcrypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, (opts.foreign ? other : pair).privateKey, Buffer.from(`${head}.${body}`));
+  return `${head}.${body}.${b64u(new Uint8Array(sig))}`;
+}
+
+// Who sees whose profile, and which files it shows (as the database answers).
+const profiles = new Map<string, { avatar_key: string | null; banner_key: string | null; background_key: string | null }>();
+const blockedFor = new Set<string>(); // "viewer>owner"
+const tokens = new Map<string, string>();
+globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
+  const url = new URL(String(input));
+  if (url.href === `${SUPABASE}/auth/v1/.well-known/jwks.json`) return Response.json({ keys: [(await keysReady).jwk] });
+  if (url.pathname === "/rest/v1/profiles") {
+    const viewer = tokens.get((new Headers(init.headers).get("authorization") ?? "").slice(7));
+    if (!viewer) return Response.json({ code: "PGRST301" }, { status: 401 });
+    const owner = (url.searchParams.get("id") ?? "").replace(/^eq\./, "");
+    const p = profiles.get(owner);
+    return Response.json(p && !blockedFor.has(`${viewer}>${owner}`) ? [p] : []);
+  }
+  return new Response("no simulado", { status: 404 });
+}) as typeof fetch;
+
+const store = new Map<string, { bytes: Uint8Array; type: string }>();
+const ARCHIVOS = {
+  async put(key: string, body: ArrayBuffer, o: { httpMetadata: { contentType: string } }) {
+    store.set(key, { bytes: new Uint8Array(body), type: o.httpMetadata.contentType });
+  },
+  async get(key: string) {
+    const f = store.get(key);
+    return f ? { body: f.bytes, size: f.bytes.length, httpMetadata: { contentType: f.type }, httpEtag: '"e"' } : null;
+  },
+  async list({ prefix }: { prefix: string }) {
+    return { objects: [...store.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) };
+  },
+  async delete(key: string) {
+    store.delete(key);
+  },
+};
+const env = { SUPABASE_URL: SUPABASE, SUPABASE_KEY: "sb_publishable_prueba", ARCHIVOS };
+
+const sha = (b: Uint8Array) => crypto.createHash("sha256").update(b).digest("hex").slice(0, 32);
+const call = (method: string, key: string, tok?: string, body?: Uint8Array, type = "image/webp") =>
+  worker.fetch(
+    new Request(`https://archivos.test/f/${key}`, {
+      method,
+      headers: { ...(tok ? { Authorization: `Bearer ${tok}` } : {}), ...(body ? { "Content-Type": type } : {}) },
+      body: body ? new Blob([body as Uint8Array<ArrayBuffer>]) : undefined,
+    }),
+    env,
+  );
+
+test("only the owner uploads; each part keeps one file; the name must match the content", async () => {
+  const ana = await token(ANA);
+  const v1 = new Uint8Array([1, 2, 3]);
+  const k1 = `${ANA}/perfil/banner-${sha(v1)}.webp`;
+  assert.equal((await call("PUT", k1, ana, v1)).status, 201);
+  assert.equal((await call("PUT", k1, await token(BRUNO), v1)).status, 403, "someone else");
+  assert.equal((await call("PUT", k1, undefined, v1)).status, 401, "no session");
+  assert.equal((await call("PUT", k1, await token(ANA, { foreign: true }), v1)).status, 401, "not signed by Supabase");
+  assert.equal((await call("PUT", k1, await token(ANA, { exp: 1 }), v1)).status, 401, "expired");
+  assert.equal((await call("PUT", k1, await token(ANA, { role: "anon" }), v1)).status, 401, "not a person");
+  assert.equal((await call("PUT", `${ANA}/perfil/banner-${"0".repeat(32)}.webp`, ana, v1)).status, 400, "name and content differ");
+  assert.equal((await call("PUT", k1, ana, v1, "image/png")).status, 415, "type and name differ");
+  const v2 = new Uint8Array([4, 5, 6]);
+  const k2 = `${ANA}/perfil/banner-${sha(v2)}.webp`;
+  assert.equal((await call("PUT", k2, ana, v2)).status, 201);
+  assert.deepEqual([...store.keys()], [k2], "the earlier banner is gone");
+  assert.equal((await call("PUT", `${ANA}/otra/cosa.webp`, ana, v2)).status, 404, "only the profile's files");
+});
+
+test("over 5 MB is refused", async () => {
+  const big = new Uint8Array(MAX_BYTES + 1);
+  assert.equal((await call("PUT", `${ANA}/perfil/background-${sha(big)}.gif`, await token(ANA), big, "image/gif")).status, 413);
+  const ok = new Uint8Array(MAX_BYTES);
+  assert.equal((await call("PUT", `${ANA}/perfil/background-${sha(ok)}.gif`, await token(ANA), ok, "image/gif")).status, 201, "exactly 5 MB is fine");
+});
+
+test("reading: whoever sees the profile, only the files it shows, cached for a year", async () => {
+  const v = new Uint8Array([7, 8, 9]);
+  const key = `${ANA}/perfil/avatar-${sha(v)}.png`;
+  await call("PUT", key, await token(ANA), v, "image/png");
+  const bruno = await token(BRUNO);
+  tokens.set(bruno, BRUNO);
+  profiles.set(ANA, { avatar_key: null, banner_key: null, background_key: null });
+  assert.equal((await call("GET", key, bruno)).status, 404, "not shown on the profile");
+  profiles.set(ANA, { avatar_key: key, banner_key: null, background_key: null });
+  const res = await call("GET", key, bruno);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "image/png");
+  assert.match(res.headers.get("cache-control") ?? "", /immutable/);
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), v);
+  assert.equal((await call("GET", key)).status, 401, "without a session");
+  blockedFor.add(`${BRUNO}>${ANA}`);
+  assert.equal((await call("GET", key, bruno)).status, 404, "across a block the profile isn't there");
+});
+
+test("only the owner deletes", async () => {
+  const v = new Uint8Array([10]);
+  const key = `${ANA}/perfil/avatar-${sha(v)}.webp`;
+  await call("PUT", key, await token(ANA), v);
+  assert.equal((await call("DELETE", key, await token(BRUNO))).status, 403);
+  assert.ok(store.has(key));
+  assert.equal((await call("DELETE", key, await token(ANA))).status, 204);
+  assert.ok(!store.has(key));
+});

@@ -1,11 +1,18 @@
 import type { NextRequest } from "next/server";
+import { cloudProfileImage } from "@/server/cloud/files";
+import { cloudPeople, isCloudId } from "@/server/cloud/people";
 import { requireUser, route, type IdParams } from "@/server/http";
 import { avatarOf } from "@/server/people";
 
 export const runtime = "nodejs";
 
+/** Someone's photo. Someone from the cloud: `?f=` names the version; this PC keeps a copy after the first time. */
 export const GET = route(async (req: NextRequest, { params }: IdParams) => {
-  requireUser(req);
-  const { bytes, mime } = await avatarOf((await params).id);
-  return new Response(new Uint8Array(bytes), { headers: { "Content-Type": mime, "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff" } });
+  const viewer = requireUser(req);
+  const id = (await params).id;
+  const cloud = isCloudId(id) && cloudPeople(viewer);
+  const { bytes, mime } = cloud ? await cloudProfileImage(viewer, id, "avatar", req.nextUrl.searchParams.get("f") ?? "") : await avatarOf(id);
+  return new Response(new Uint8Array(bytes), {
+    headers: { "Content-Type": mime, "Cache-Control": cloud ? "private, max-age=31536000, immutable" : "private, max-age=86400", "X-Content-Type-Options": "nosniff" },
+  });
 });

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { SessionDTO } from "@/shared/types";
+import { PROFILE_FILE_MAX_BYTES } from "@/shared/limits";
 import { api, errorMessage } from "../api";
 import { APP_NAME } from "@/shared/brand";
 import { prepareCover } from "../image";
@@ -38,7 +39,7 @@ function SetupForm({ session }: { session: SessionDTO }) {
     if (!file) return;
     setError(null);
     try {
-      setPhoto(await prepareCover(file, 512));
+      setPhoto(await prepareCover(file, 512, { maxBytes: PROFILE_FILE_MAX_BYTES, what: "La foto" }));
     } catch (e) {
       setError(errorMessage(e));
     }

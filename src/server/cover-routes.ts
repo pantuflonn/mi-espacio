@@ -1,8 +1,13 @@
 import type { NextRequest } from "next/server";
 import { json, readBytes, workspaceUser, route, type IdParams } from "./http";
+import { checkShownCover } from "./people";
 import { coverContent, removeCover, setCover } from "./workspace";
+import { LOCAL_IMAGE_MAX_BYTES } from "@/shared/limits";
 
-/** Cover image routes, shared by folders and documents. The image itself is kept in Drive. */
+/**
+ * Cover image routes, shared by folders and documents. The image itself is kept in storage. On the
+ * PC any image or GIF goes (up to 25 MB); something shown on the profile, up to 5 MB.
+ */
 export function coverHandlers(kind: "folder" | "document") {
   return {
     GET: route(async (req: NextRequest, { params }: IdParams) => {
@@ -15,8 +20,10 @@ export function coverHandlers(kind: "folder" | "document") {
     }),
     PUT: route(async (req: NextRequest, { params }: IdParams) => {
       const user = workspaceUser(req);
-      const bytes = await readBytes(req, 8 * 1024 * 1024);
-      await setCover(user, kind, (await params).id, bytes, (req.headers.get("content-type") ?? "").split(";")[0].trim());
+      const id = (await params).id;
+      const bytes = await readBytes(req, LOCAL_IMAGE_MAX_BYTES);
+      checkShownCover(user, kind, id, bytes.length);
+      await setCover(user, kind, id, bytes, (req.headers.get("content-type") ?? "").split(";")[0].trim());
       return json({ ok: true });
     }),
     DELETE: route(async (req: NextRequest, { params }: IdParams) => {

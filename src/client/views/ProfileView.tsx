@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ProfileDTO, PublicProfileDTO } from "@/shared/types";
+import { PROFILE_FILE_MAX_BYTES } from "@/shared/limits";
 import { api, errorMessage } from "../api";
 import { prepareCover } from "../image";
 import { useTone, type Tone } from "../tone";
@@ -297,7 +298,7 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
             if (!file) return;
             setBusy(true);
             try {
-              const blob = await prepareCover(file, 512);
+              const blob = await prepareCover(file, 512, { maxBytes: PROFILE_FILE_MAX_BYTES, what: "La foto" });
               setProfile(await api<ProfileDTO>("/api/profile/avatar", { method: "PUT", headers: { "Content-Type": blob.type || file.type }, body: blob }));
               await onReload();
               toast.info("Foto de perfil actualizada");
@@ -351,7 +352,8 @@ const LOOK_UI: Record<
     colors: ["#1f2937", "#475569", "#2563eb", "#0d9488", "#16a34a", "#ca8a04", "#ea580c", "#dc2626", "#db2777", "#7c3aed"],
     colorLabel: "Color del banner",
     maxSide: 1600,
-    imageHint: "Cubre toda la tarjeta del perfil, detrás de la foto y del texto. Mejor una imagen apaisada (por ejemplo 1600 × 900): se recorta para llenarla.",
+    imageHint:
+      "Cubre toda la tarjeta del perfil, detrás de la foto y del texto. Mejor una imagen apaisada (por ejemplo 1600 × 900): se recorta para llenarla. Hasta 5 MB (los GIF se ven animados).",
     resetHint: "Predeterminado",
   },
   background: {
@@ -360,7 +362,7 @@ const LOOK_UI: Record<
     colors: ["#0b0b0f", "#1f2937", "#1e3a8a", "#134e4a", "#14532d", "#713f12", "#7f1d1d", "#831843", "#4c1d95", "#e2e8f0"],
     colorLabel: "Color del fondo",
     maxSide: 1920,
-    imageHint: "Llena el espacio alrededor del perfil y queda quieta al desplazarte. Mejor una imagen grande (por ejemplo 1920 × 1080).",
+    imageHint: "Llena el espacio alrededor del perfil y queda quieta al desplazarte. Mejor una imagen grande (por ejemplo 1920 × 1080). Hasta 5 MB (los GIF se ven animados).",
     resetHint: "Predeterminado (el del tema)",
   },
 };
@@ -466,7 +468,7 @@ function LookEditor({ part, profile, onClose, onChanged }: { part: LookPart | nu
           e.target.value = "";
           if (!file) return;
           void apply("cambiar la imagen", async () => {
-            const blob = await prepareCover(file, ui.maxSide);
+            const blob = await prepareCover(file, ui.maxSide, { maxBytes: PROFILE_FILE_MAX_BYTES, what: shown === "banner" ? "La imagen del banner" : "La imagen del fondo" });
             return api<Look>(ui.path, { method: "PUT", headers: { "Content-Type": blob.type || file.type }, body: blob });
           });
         }}

@@ -1,0 +1,15 @@
+# Miiseik · archivos: el Worker delante del bucket R2 de lo social (ver src/index.js).
+# Publicar desde la PC: npm run archivos:publicar (Wrangler con la sesión de Cloudflare iniciada).
+name = "miiseik-archivos"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+# Públicos a propósito: la dirección del proyecto y su clave publicable (la misma que lleva la app).
+[vars]
+SUPABASE_URL = "https://tarunhdwdzukneohjfcb.supabase.co"
+SUPABASE_KEY = "sb_publishable_0KtnDL78cRr3W2O43nd4FQ_I8gyAAmW"
+
+[[r2_buckets]]
+binding = "ARCHIVOS"
+bucket_name = "miiseik-social"

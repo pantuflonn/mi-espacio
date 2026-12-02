@@ -27,7 +27,8 @@
     "escritorio": "node scripts/escritorio.mjs --abrir",
     "escritorio:instalador": "node scripts/escritorio.mjs --instalador",
     "escritorio:publicar": "node scripts/escritorio.mjs --instalador --publicar",
-    "pagina:publicar": "npx --yes wrangler@4 pages deploy sitio --project-name miiseik --branch main --commit-dirty=true"
+    "pagina:publicar": "npx --yes wrangler@4 pages deploy sitio --project-name miiseik --branch main --commit-dirty=true",
+    "archivos:publicar": "npx --yes wrangler@4 deploy --config worker/wrangler.toml"
   },
   "engines": {
     "node": ">=22.13"

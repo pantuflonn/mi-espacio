@@ -2,13 +2,14 @@ import { getConnection } from "../connections/store";
 import { db } from "../db";
 import { HttpError, badRequest, notFound } from "../http";
 import { REPORT_REASONS } from "../moderation";
-import { profileOf } from "../profile";
+import { avatarContent, backgroundContent, bannerContent, profileOf } from "../profile";
 import type { User } from "../session";
 import { isPrivate } from "../social";
 import { getPreference, setPreference } from "../workspace";
 import type { FollowRequestDTO, PersonDTO, PublicProfileDTO } from "@/shared/types";
 import { cloudEnabled } from "./config";
 import { CLOUD_PROVIDER } from "./gate";
+import { type ProfilePart, deleteCloudFile, fileName, uploadProfileImage } from "./files";
 import { CloudError, cloudRequest } from "./request";
 import { cloudSession } from "./session";
 
@@ -19,13 +20,13 @@ import { cloudSession } from "./session";
  * the database's Row Level Security decides who sees what (supabase/migrations), with the same
  * rules as social.ts. Ids in the cloud are UUIDs; local ids never are, so routes tell them apart.
  *
- * Not yet in the cloud: photos, banners and backgrounds chosen in Miiseik, Favoritos and the
- * folders shown on the profile (they need the R2 Worker). Until then the photo is the Google
- * account's (the database sets it) and those parts come empty.
+ * The photo, banner and background chosen in Miiseik live in R2 (files.ts); without a photo of
+ * their own, a person shows their Google account's (the database sets it). Not yet in the cloud:
+ * Favoritos and the folders shown on the profile.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PERSON = "id,username,display_name,avatar_url,private";
+const PERSON = "id,username,display_name,avatar_url,avatar_key,private";
 const LIST_MAX = 300;
 
 interface ProfileRow {
@@ -33,10 +34,19 @@ interface ProfileRow {
   username: string;
   display_name: string;
   avatar_url: string | null;
+  avatar_key?: string | null;
   private: boolean;
   created_at?: string;
+  banner_key?: string | null;
   banner_color?: string | null;
+  background_key?: string | null;
   background_color?: string | null;
+}
+
+/** Someone's photo, banner or background from the cloud, through this PC's server (which keeps a copy). */
+function imageUrl(owner: string, part: ProfilePart, key: string | null | undefined): string | null {
+  const name = fileName(key);
+  return name ? `/api/people/${owner}/${part}?f=${encodeURIComponent(name)}` : null;
 }
 
 export function isCloudId(id: string): boolean {
@@ -90,7 +100,7 @@ function personOf(p: ProfileRow, me: string, rel: Relations): PersonDTO {
     id: p.id,
     username: p.username,
     displayName: p.display_name || p.username,
-    avatarUrl: avatar(p.avatar_url),
+    avatarUrl: imageUrl(p.id, "avatar", p.avatar_key) ?? avatar(p.avatar_url),
     isMe: p.id === me,
     iFollow: rel.iFollow.has(p.id),
     private: p.private,
@@ -149,7 +159,7 @@ export async function cloudPublicProfile(user: User, id: string): Promise<Public
   requireCloudId(id);
   const { token, uid } = await cloudSession(user);
   const [rows, n, details] = await Promise.all([
-    cloudRequest<ProfileRow[]>(`/rest/v1/profiles?select=${PERSON},created_at,banner_color,background_color&id=eq.${id}`, { token }),
+    cloudRequest<ProfileRow[]>(`/rest/v1/profiles?select=${PERSON},created_at,banner_key,banner_color,background_key,background_color&id=eq.${id}`, { token }),
     counts(token, id),
     cloudRequest<{ bio: string }[]>(`/rest/v1/profile_details?select=bio&user_id=eq.${id}`, { token }),
   ]);
@@ -164,10 +174,10 @@ export async function cloudPublicProfile(user: User, id: string): Promise<Public
     id: p.id,
     username: p.username,
     displayName: p.display_name || p.username,
-    avatarUrl: avatar(p.avatar_url),
-    bannerUrl: null,
+    avatarUrl: imageUrl(p.id, "avatar", p.avatar_key) ?? avatar(p.avatar_url),
+    bannerUrl: imageUrl(p.id, "banner", p.banner_key),
     bannerColor: p.banner_color ?? null,
-    backgroundUrl: null,
+    backgroundUrl: imageUrl(p.id, "background", p.background_key),
     backgroundColor: p.background_color ?? null,
     bio: canSee ? (details[0]?.bio ?? "") : "",
     memberSince: Date.parse(p.created_at ?? "") || Date.now(),
@@ -349,30 +359,88 @@ export async function cloudSetUsername(user: User, name: string): Promise<void> 
   setPreference(user, "cloud.username", name);
 }
 
-/** Name, public or private, and bio: from this PC to the cloud, where others see them. */
+const PARTS: ProfilePart[] = ["avatar", "banner", "background"];
+const COLOR = /^#[0-9a-f]{6}$/;
+
+/**
+ * The photo, banner and background chosen here, in the cloud: each one goes up when it changes
+ * (the version uploaded is remembered: `cloud.<part>.updated` and its key `cloud.<part>.key`), and
+ * a removed one is deleted there. Returns the keys the profile shows now.
+ */
+async function pushProfileImages(user: User): Promise<Record<`${ProfilePart}_key`, string | null>> {
+  const keys = {} as Record<`${ProfilePart}_key`, string | null>;
+  for (const part of PARTS) {
+    const version = getPreference(user, `${part}.remote_id`) ? (getPreference(user, `${part}.updated`) ?? "0") : null;
+    let key = getPreference(user, `cloud.${part}.key`);
+    if (version && (version !== getPreference(user, `cloud.${part}.updated`) || !key)) {
+      const { bytes, mime } = part === "avatar" ? await avatarContent(user) : part === "banner" ? await bannerContent(user) : await backgroundContent(user);
+      try {
+        key = await uploadProfileImage(user, part, bytes, mime);
+      } catch (e) {
+        // One chosen before the 5 MB limit: it stays on this PC; the others don't see it until it's changed.
+        if (!(e instanceof HttpError && e.code === "too_heavy")) throw e;
+        keys[`${part}_key`] = null;
+        continue;
+      }
+      setPreference(user, `cloud.${part}.key`, key);
+      setPreference(user, `cloud.${part}.updated`, version);
+    } else if (!version && key) {
+      await deleteCloudFile(user, key).catch(() => undefined);
+      db().prepare("DELETE FROM preferences WHERE user_id = ? AND key IN (?, ?)").run(user.id, `cloud.${part}.key`, `cloud.${part}.updated`);
+      key = null;
+    }
+    keys[`${part}_key`] = version ? key : null;
+  }
+  return keys;
+}
+
+/** Name, public or private, bio, photo, banner and background: from this PC to the cloud, where others see them. */
 export async function pushCloudProfile(user: User): Promise<void> {
   const { token, uid } = await cloudSession(user);
+  const images = await pushProfileImages(user);
+  const color = (part: "banner" | "background") => {
+    const c = getPreference(user, `${part}.color`);
+    return c && COLOR.test(c.toLowerCase()) ? c.toLowerCase() : null;
+  };
   await cloudRequest(`/rest/v1/profiles?id=eq.${uid}`, {
     method: "PATCH",
     token,
-    body: { display_name: profileOf(user).displayName.slice(0, 80), private: isPrivate(user.id) },
+    body: {
+      display_name: profileOf(user).displayName.slice(0, 80),
+      private: isPrivate(user.id),
+      ...images,
+      banner_color: color("banner"),
+      background_color: color("background"),
+    },
     prefer: "return=minimal",
   });
   const bio = (getPreference(user, "profile.bio") ?? "").slice(0, 300);
   const updated = await cloudRequest<unknown[]>(`/rest/v1/profile_details?user_id=eq.${uid}&select=user_id`, { method: "PATCH", token, body: { bio }, prefer: "return=representation" });
   if (!updated?.length) await cloudRequest("/rest/v1/profile_details", { method: "POST", token, body: { user_id: uid, bio }, prefer: "return=minimal" });
   db().prepare("DELETE FROM preferences WHERE user_id = ? AND key = 'cloud.dirty'").run(user.id);
+  // Since 0.3.1 the images go up too: once done, a profile from before doesn't need it again.
+  setPreference(user, "cloud.images", "1");
 }
 
-/** Without internet the change waits here and goes up next time (syncCloudProfile). */
+const pushing = new Map<string, Promise<void>>();
+
+/** Without internet the change waits here and goes up next time (syncCloudProfile). One at a time per person. */
 export async function pushCloudProfileOrLater(user: User): Promise<void> {
+  const running = pushing.get(user.id);
+  if (running) await running.catch(() => undefined);
+  const job = pushCloudProfile(user);
+  pushing.set(user.id, job);
   try {
-    await pushCloudProfile(user);
+    await job;
   } catch {
     setPreference(user, "cloud.dirty", "1");
+  } finally {
+    if (pushing.get(user.id) === job) pushing.delete(user.id);
   }
 }
 
+/** A change that couldn't go up (no internet), or a profile whose images never went up: now. */
 export async function syncCloudProfile(user: User): Promise<void> {
-  if (cloudPeople(user) && getPreference(user, "cloud.dirty") === "1") await pushCloudProfile(user).catch(() => undefined);
+  if (!cloudPeople(user) || pushing.has(user.id)) return;
+  if (getPreference(user, "cloud.dirty") === "1" || getPreference(user, "cloud.images") !== "1") await pushCloudProfileOrLater(user);
 }

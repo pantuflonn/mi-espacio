@@ -75,7 +75,7 @@ test("copies of what is shown: readable and commentable by others, withdrawn and
   await assert.rejects(m.pub.publishDocument(carla, docId, folderId, "x.txt", Buffer.from("x")), status(409, "id_taken"));
 
   // Shown on the profile: Carla reads and comments it.
-  m.people.setShelfFolders(ana, [folderId]);
+  await m.people.setShelfFolders(ana, [folderId]);
   state = m.pub.publishedState(ana);
   assert.equal(state.folders[0].onProfile, true);
   const read = await m.people.showcaseContent(carla, ana.id, docId);
@@ -93,8 +93,8 @@ test("copies of what is shown: readable and commentable by others, withdrawn and
   assert.ok(m.fc.listFavoriteComments(carla, ana.id, docId).comments.some((c) => c.id === comment.id));
 
   // Favoritos needs the copy first (the browser sends it before telling the server).
-  assert.throws(() => m.people.setShowcase(ana, ["noPublicado01"]), status(404));
-  m.people.setShowcase(ana, [docId]);
+  await assert.rejects(m.people.setShowcase(ana, ["noPublicado01"]), status(404));
+  await m.people.setShowcase(ana, [docId]);
   assert.deepEqual(m.pub.publishedState(ana).showcase, [docId]);
 
   // The whole folder withdrawn.

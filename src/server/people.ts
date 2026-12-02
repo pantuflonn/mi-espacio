@@ -7,6 +7,7 @@ import { isAdmin, plainUser, type User } from "./session";
 import * as social from "./social";
 import { coverContent, documentContent, getPreference, setPreference } from "./workspace";
 import type { FollowRequestDTO, PersonDTO, PublicProfileDTO, ShelfDTO, ShelfDocDTO, ShowcaseItemDTO } from "@/shared/types";
+import { PROFILE_FILE_MAX_BYTES, megabytes } from "@/shared/limits";
 
 /**
  * People and their profiles: name, @username, photo, bio, linked Steam/Discord, followers and
@@ -120,15 +121,49 @@ function showcaseItem(owner: User, r: ShowRow): ShowcaseItemDTO {
   };
 }
 
-/** Sets the showcase: up to four of the user's own documents, in this order. */
-export function setShowcase(u: User, raw: unknown): ShowcaseItemDTO[] {
+// ---------- covers shown on the profile: up to 5 MB each (on the PC, any size) ----------
+
+function coverTooHeavy(what: string, bytes: number, fix: string): HttpError {
+  return new HttpError(
+    413,
+    "too_heavy",
+    `${what} pesa ${megabytes(bytes)} y lo que se muestra en tu perfil puede pesar hasta ${megabytes(PROFILE_FILE_MAX_BYTES)}. ${fix}`,
+  );
+}
+
+async function coverBytes(u: User, kind: "folder" | "document", id: string): Promise<number> {
+  return (await coverContent(u, kind, id)).bytes.length;
+}
+
+/**
+ * A new cover for something shown on the profile (in Favoritos, a folder shown there, or a document
+ * inside one) can't weigh more than 5 MB; anything else on the PC can.
+ */
+export function checkShownCover(u: User, kind: "folder" | "document", id: string, size: number) {
+  if (size <= PROFILE_FILE_MAX_BYTES) return;
+  const shown =
+    kind === "folder"
+      ? !!db().prepare("SELECT 1 FROM folders WHERE id = ? AND user_id = ? AND on_profile = 1").get(id, u.id)
+      : showcaseIds(u).includes(id) ||
+        !!db().prepare("SELECT 1 FROM documents d JOIN folders f ON f.id = d.folder_id WHERE d.id = ? AND d.user_id = ? AND f.on_profile = 1").get(id, u.id);
+  if (shown) throw coverTooHeavy("Esta portada", size, `Elegí una más liviana, o sacá ${kind === "folder" ? "la carpeta" : "el documento"} de tu perfil.`);
+}
+
+/** Sets the showcase: up to four of the user's own documents, in this order (their covers up to 5 MB). */
+export async function setShowcase(u: User, raw: unknown): Promise<ShowcaseItemDTO[]> {
   if (!Array.isArray(raw) || !raw.every((x) => typeof x === "string")) throw badRequest("Lista de documentos inválida");
   const ids = [...new Set(raw as string[])];
   if (ids.length > SHOWCASE_MAX) throw badRequest(`Favoritos admite hasta ${SHOWCASE_MAX} documentos`);
   for (const id of ids) {
-    const d = db().prepare("SELECT ext FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").get(id, u.id) as { ext: string } | undefined;
+    const d = db().prepare("SELECT ext, title, cover_remote_id FROM documents WHERE id = ? AND user_id = ? AND deleted_at IS NULL").get(id, u.id) as
+      | { ext: string; title: string; cover_remote_id: string | null }
+      | undefined;
     if (!d) throw notFound("Uno de los documentos no existe");
     if (!EDITABLE.has(d.ext)) throw badRequest("En Favoritos van documentos de texto (no PDF ni imágenes)");
+    if (d.cover_remote_id) {
+      const size = await coverBytes(u, "document", id);
+      if (size > PROFILE_FILE_MAX_BYTES) throw coverTooHeavy(`La portada de «${d.title}»`, size, "Cambiala por una más liviana para anclarlo.");
+    }
   }
   setPreference(u, "profile.showcase", JSON.stringify(ids));
   return showcaseRows(u).map((r) => showcaseItem(u, r));
@@ -239,13 +274,27 @@ export function shelf(viewer: User, ownerId: string): ShelfDTO {
   };
 }
 
-/** Which of the user's folders appear on their profile (all others stay private). */
-export function setShelfFolders(u: User, raw: unknown): ShelfDTO {
+/** Which of the user's folders appear on their profile (all others stay private); their covers, and their documents', up to 5 MB. */
+export async function setShelfFolders(u: User, raw: unknown): Promise<ShelfDTO> {
   if (!Array.isArray(raw) || !raw.every((x) => typeof x === "string")) throw badRequest("Lista de carpetas inválida");
   const ids = [...new Set(raw as string[])];
   if (ids.length > SHELF_FOLDERS_MAX) throw badRequest(`Podés mostrar hasta ${SHELF_FOLDERS_MAX} carpetas`);
   for (const id of ids) {
-    if (!db().prepare("SELECT 1 FROM folders WHERE id = ? AND user_id = ? AND deleted_at IS NULL").get(id, u.id)) throw notFound("Una de las carpetas no existe");
+    const f = db().prepare("SELECT name, cover_remote_id FROM folders WHERE id = ? AND user_id = ? AND deleted_at IS NULL").get(id, u.id) as
+      | { name: string; cover_remote_id: string | null }
+      | undefined;
+    if (!f) throw notFound("Una de las carpetas no existe");
+    if (f.cover_remote_id) {
+      const size = await coverBytes(u, "folder", id);
+      if (size > PROFILE_FILE_MAX_BYTES) throw coverTooHeavy(`La portada de la carpeta «${f.name}»`, size, "Cambiala por una más liviana para mostrarla.");
+    }
+    const docs = db()
+      .prepare("SELECT id, title FROM documents WHERE folder_id = ? AND user_id = ? AND deleted_at IS NULL AND cover_remote_id IS NOT NULL")
+      .all(id, u.id) as unknown as { id: string; title: string }[];
+    for (const d of docs) {
+      const size = await coverBytes(u, "document", d.id);
+      if (size > PROFILE_FILE_MAX_BYTES) throw coverTooHeavy(`La portada de «${d.title}» (en «${f.name}»)`, size, "Cambiala por una más liviana para mostrar la carpeta.");
+    }
   }
   transaction(() => {
     db().prepare("UPDATE folders SET on_profile = 0 WHERE user_id = ?").run(u.id);

@@ -11,6 +11,7 @@ import { storageFor } from "./storage";
 import { driveOnly, driveStorage, followDocument, followFolder, schedulePush, storageDTO } from "./mirror";
 import type { RemoteFile, StorageProvider } from "./storage/types";
 import type { DocumentDTO, FolderDTO, RevisionDTO, SortMode } from "@/shared/types";
+import { LOCAL_IMAGE_MAX_BYTES, megabytes } from "@/shared/limits";
 
 /**
  * The workspace: folders and documents, kept in Google Drive (content, covers) with their
@@ -699,12 +700,13 @@ export function releaseEditing(user: User, id: string, editorSession: string) {
 // ---------- covers ----------
 
 const COVER_TYPES: Record<string, string> = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/avif": "avif" };
-const MAX_COVER_BYTES = 8 * 1024 * 1024;
+/** Covers stay on this PC: any image or GIF (up to 25 MB). What is shown on the profile has its own limit (people.ts). */
+const MAX_COVER_BYTES = LOCAL_IMAGE_MAX_BYTES;
 
 export async function setCover(user: User, kind: "folder" | "document", id: string, bytes: Buffer, mime: string): Promise<void> {
   const ext = COVER_TYPES[mime];
   if (!ext) throw badRequest("La portada tiene que ser una imagen (WebP, JPEG, PNG, GIF o AVIF)");
-  if (bytes.length > MAX_COVER_BYTES) throw new HttpError(413, "too_large", "La imagen de portada supera los 8 MB");
+  if (bytes.length > MAX_COVER_BYTES) throw new HttpError(413, "too_large", `La imagen de portada supera los ${megabytes(MAX_COVER_BYTES)}`);
   if (!looksLikeImage(bytes, mime)) throw badRequest("El archivo no es una imagen válida");
   const table = kind === "folder" ? "folders" : "documents";
   const row = (kind === "folder" ? getFolderRow(user.id, id) : getDocRow(user.id, id)) as FolderRow | DocRow;

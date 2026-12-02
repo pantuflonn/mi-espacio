@@ -8,5 +8,5 @@ export const runtime = "nodejs";
 export const PUT = route(async (req: NextRequest) => {
   const user = requireUser(req);
   const body = await readJson<{ ids?: unknown }>(req);
-  return json(setShelfFolders(user, body.ids));
+  return json(await setShelfFolders(user, body.ids));
 });

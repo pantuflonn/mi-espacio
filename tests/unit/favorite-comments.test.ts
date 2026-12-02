@@ -18,7 +18,7 @@ async function setup() {
   const folder = await ws.createFolder(ana, "Cuentos");
   const shown = await ws.createBlankDocument(ana, folder.id, "Cuento publicado");
   const hidden = await ws.createBlankDocument(ana, folder.id, "Borrador privado");
-  people.setShowcase(ana, [shown.id]);
+  await people.setShowcase(ana, [shown.id]);
   return { ana, bruno, shown, hidden, ws, people };
 }
 
@@ -76,8 +76,8 @@ test("deleting: the author or the owner; a thread goes with its replies; leaving
   assert.throws(() => fc.deleteFavoriteComment(bruno, t.id), (e: { status?: number }) => e.status === 404);
 
   const kept = fc.addFavoriteComment(bruno, ana.id, shown.id, { body: "Sigue acá" });
-  people.setShowcase(ana, []);
+  await people.setShowcase(ana, []);
   assert.throws(() => fc.listFavoriteComments(bruno, ana.id, shown.id), (e: { status?: number }) => e.status === 404, "out of Favoritos: not readable");
-  people.setShowcase(ana, [shown.id]);
+  await people.setShowcase(ana, [shown.id]);
   assert.ok(fc.listFavoriteComments(bruno, ana.id, shown.id).comments.some((x) => x.id === kept.id), "back in Favoritos: its comments are back");
 });

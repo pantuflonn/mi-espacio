@@ -8,5 +8,5 @@ export const runtime = "nodejs";
 export const PUT = route(async (req: NextRequest) => {
   const user = requireUser(req);
   const { ids } = await readJson<{ ids?: unknown }>(req);
-  return json(setShowcase(user, ids));
+  return json(await setShowcase(user, ids));
 });

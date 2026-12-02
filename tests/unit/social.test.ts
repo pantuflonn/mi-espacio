@@ -79,7 +79,7 @@ test("a private profile: only name and photo until the owner accepts the request
   const doc = await m.ws.createBlankDocument(ana, folder.id, "El primero");
   const secret = await m.ws.createFolder(ana, "Diario");
   const hidden = await m.ws.createBlankDocument(ana, secret.id, "Privadísimo");
-  m.people.setShelfFolders(ana, [folder.id]);
+  await m.people.setShelfFolders(ana, [folder.id]);
   m.people.setBio(ana, "Escribo cuentos");
 
   // Public: the shown folder and its documents, never the others.
@@ -110,7 +110,7 @@ test("a private profile: only name and photo until the owner accepts the request
   m.social.setPrivate(ana, false);
   assert.equal(m.people.publicProfile(carla, ana.id).iFollow, true, "going public lets in who had asked");
   assert.equal(m.people.followRequests(ana).length, 0);
-  m.people.setShelfFolders(ana, []);
+  await m.people.setShelfFolders(ana, []);
 });
 
 test("blocking: both stop seeing each other, follows end, comments hide", async () => {
@@ -120,7 +120,7 @@ test("blocking: both stop seeing each other, follows end, comments hide", async 
   const carla = sign(m, "carla");
   const folder = await m.ws.createFolder(ana, "Poemas");
   const doc = await m.ws.createBlankDocument(ana, folder.id, "Mar");
-  m.people.setShowcase(ana, [doc.id]);
+  await m.people.setShowcase(ana, [doc.id]);
   m.people.follow(bruno, ana.id);
   m.people.follow(ana, bruno.id);
   const c = m.fc.addFavoriteComment(bruno, ana.id, doc.id, { body: "Comentario de Bruno" });
@@ -149,7 +149,7 @@ test("reports reach the administrator, who can delete the comment or suspend the
   const carla = sign(m, "carla");
   const folder = await m.ws.createFolder(ana, "Ensayos");
   const doc = await m.ws.createBlankDocument(ana, folder.id, "Sobre el tiempo");
-  m.people.setShowcase(ana, [doc.id]);
+  await m.people.setShowcase(ana, [doc.id]);
   const bad = m.fc.addFavoriteComment(carla, ana.id, doc.id, { body: "Comentario feo" });
 
   assert.throws(() => m.mod.report(bruno, { commentId: bad.id }), status(400), "a reason is required");
