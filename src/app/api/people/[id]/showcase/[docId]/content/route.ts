@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { cloudPeople, cloudShowcaseContent, isCloudId } from "@/server/cloud/people";
 import { requireUser, route } from "@/server/http";
 import { showcaseContent } from "@/server/people";
 
@@ -10,7 +11,7 @@ type Params = { params: Promise<{ id: string; docId: string }> };
 export const GET = route(async (req: NextRequest, { params }: Params) => {
   const viewer = requireUser(req);
   const { id, docId } = await params;
-  const { bytes, mime, fileName } = await showcaseContent(viewer, id, docId);
+  const { bytes, mime, fileName } = isCloudId(id) && cloudPeople(viewer) ? await cloudShowcaseContent(viewer, id, docId) : await showcaseContent(viewer, id, docId);
   return new Response(new Uint8Array(bytes), {
     headers: {
       "Content-Type": mime,

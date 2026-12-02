@@ -15,8 +15,8 @@ import { cloudLoginRequired } from "./config";
 /** The cloud session's row in the connections table. */
 export const CLOUD_PROVIDER = "miiseik";
 
-/** What works before entering: the entrance itself, the session the page reads, and the health check. */
-const OPEN = ["/api/social", "/api/session", "/api/escritorio", "/api/health"];
+/** What works before entering: the entrance itself, the session the page reads, the accounts of this PC and the health check. */
+const OPEN = ["/api/social", "/api/session", "/api/escritorio", "/api/health", "/api/cuentas"];
 
 export function hasCloudSession(userId: string): boolean {
   return !!db().prepare("SELECT 1 FROM connections WHERE user_id = ? AND provider = ?").get(userId, CLOUD_PROVIDER);

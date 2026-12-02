@@ -274,6 +274,59 @@ export function shelf(viewer: User, ownerId: string): ShelfDTO {
   };
 }
 
+/** A document the person shows on their profile: in Favoritos (position 1–4), in a shown folder, or both. */
+export interface ShownDoc {
+  id: string;
+  title: string;
+  ext: string;
+  content_version: number;
+  content_updated_at: number;
+  cover_remote_id: string | null;
+  cover_updated_at: number | null;
+  /** Its place in Favoritos (1–4), if it's there. */
+  position: number | null;
+  /** The shown folder it is in, if it is in one. */
+  folderId: string | null;
+}
+
+/** Everything the person shows on their profile (what goes to the cloud): shown folders in order and their documents, and Favoritos. */
+export function profileSelection(u: User): { folders: (ShelfFolderRow & { position: number })[]; docs: ShownDoc[] } {
+  const folders = (
+    db()
+      .prepare("SELECT id, name, cover_remote_id, cover_updated_at FROM folders WHERE user_id = ? AND deleted_at IS NULL AND on_profile = 1 ORDER BY sort_index, created_at")
+      .all(u.id) as unknown as ShelfFolderRow[]
+  ).map((f, i) => ({ ...f, position: i }));
+  const shown = new Set(folders.map((f) => f.id));
+  const docs = new Map<string, ShownDoc>();
+  const cols = "d.id, d.title, d.ext, d.folder_id, d.content_version, d.content_updated_at, d.cover_remote_id, d.cover_updated_at";
+  type Row = Omit<ShownDoc, "position" | "folderId"> & { folder_id: string };
+  const inFolders = db()
+    .prepare(`SELECT ${cols} FROM documents d JOIN folders f ON f.id = d.folder_id WHERE d.user_id = ? AND d.deleted_at IS NULL AND f.deleted_at IS NULL AND f.on_profile = 1 ORDER BY d.sort_index, d.created_at`)
+    .all(u.id) as unknown as Row[];
+  for (const d of inFolders) {
+    if (!EDITABLE.has(d.ext)) continue;
+    const { folder_id, ...rest } = d;
+    docs.set(d.id, { ...rest, position: null, folderId: folder_id });
+  }
+  const favIds = showcaseIds(u);
+  if (favIds.length) {
+    const favs = db()
+      .prepare(`SELECT ${cols} FROM documents d WHERE d.user_id = ? AND d.deleted_at IS NULL AND d.id IN (${favIds.map(() => "?").join(",")})`)
+      .all(u.id, ...favIds) as unknown as Row[];
+    const byId = new Map(favs.map((d) => [d.id, d]));
+    let position = 0;
+    for (const id of favIds) {
+      const d = byId.get(id);
+      if (!d || !EDITABLE.has(d.ext)) continue;
+      position++;
+      const { folder_id, ...rest } = d;
+      const had = docs.get(id);
+      docs.set(id, { ...rest, position, folderId: had?.folderId ?? (shown.has(folder_id) ? folder_id : null) });
+    }
+  }
+  return { folders, docs: [...docs.values()] };
+}
+
 /** Which of the user's folders appear on their profile (all others stay private); their covers, and their documents', up to 5 MB. */
 export async function setShelfFolders(u: User, raw: unknown): Promise<ShelfDTO> {
   if (!Array.isArray(raw) || !raw.every((x) => typeof x === "string")) throw badRequest("Lista de carpetas inválida");

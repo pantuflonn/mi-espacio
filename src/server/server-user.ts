@@ -11,6 +11,7 @@ import { profileOf, profileSetupDone, sidebarAutoHideOf, themeOf } from "./profi
 import { cloudEnabled, cloudLoginRequired } from "./cloud/config";
 import { CLOUD_PROVIDER } from "./cloud/gate";
 import { getConnection } from "./connections/store";
+import { pcFolderPath } from "./pc-folder";
 
 /** The signed-in user for a server component (pages and layouts), or null. */
 export async function serverUser(): Promise<User | null> {
@@ -41,6 +42,7 @@ export function sessionDTO(user: User): SessionDTO {
     account: loginMode() === "google" || isRealAccount(user),
     desktop: isDesktop(),
     cloud: { required: cloudRequired, connected: cloudEnabled() && !!cloud, email: cloud?.accountName || null },
+    pcFolder: pcFolderPath(user),
     isAdmin: isAdmin(user),
     username: usernameOf(user),
     googleConfigured: googleConfigured(),

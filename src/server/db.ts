@@ -213,6 +213,37 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX reports_status ON reports(status, created_at);
   `,
+  // 5: the readable copy of each document in Documentos › Miiseik documentos (pc-folder.ts), and
+  // what each account published in the cloud (cloud/publish.ts)
+  `
+  CREATE TABLE pc_folders (
+    folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    dir TEXT NOT NULL
+  );
+  CREATE TABLE pc_copies (
+    doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    rel_path TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    mtime_ms REAL NOT NULL,
+    size INTEGER NOT NULL,
+    sha TEXT NOT NULL,
+    written_at INTEGER NOT NULL
+  );
+  CREATE INDEX pc_copies_user ON pc_copies(user_id);
+  CREATE TABLE cloud_published (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('folder', 'doc')),
+    local_id TEXT NOT NULL,
+    cloud_id TEXT NOT NULL,
+    content_key TEXT,
+    content_version INTEGER,
+    cover_key TEXT,
+    cover_version INTEGER,
+    PRIMARY KEY (user_id, kind, local_id)
+  );
+  `,
 ];
 
 let instance: DatabaseSync | null = null;

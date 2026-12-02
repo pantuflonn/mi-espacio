@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import worker, { MAX_BYTES } from "../../worker/src/index.js";
+import worker, { MAX_BYTES, MAX_DOC_BYTES } from "../../worker/src/index.js";
 
 const SUPABASE = "https://nube.test";
 const ANA = "11111111-1111-4111-8111-111111111111";
@@ -32,6 +32,11 @@ async function token(sub: string, opts: { exp?: number; foreign?: boolean; role?
 // Who sees whose profile, and which files it shows (as the database answers).
 const profiles = new Map<string, { avatar_key: string | null; banner_key: string | null; background_key: string | null }>();
 const blockedFor = new Set<string>(); // "viewer>owner"
+// What each one publishes (Favoritos and shown folders): their copies and covers.
+const published = {
+  docs: [] as { owner: string; content_key?: string; cover_key?: string }[],
+  folders: [] as { owner: string; content_key?: string; cover_key?: string }[],
+};
 const tokens = new Map<string, string>();
 globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
   const url = new URL(String(input));
@@ -42,6 +47,16 @@ globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
     const owner = (url.searchParams.get("id") ?? "").replace(/^eq\./, "");
     const p = profiles.get(owner);
     return Response.json(p && !blockedFor.has(`${viewer}>${owner}`) ? [p] : []);
+  }
+  if (url.pathname === "/rest/v1/published_docs" || url.pathname === "/rest/v1/published_folders") {
+    const viewer = tokens.get((new Headers(init.headers).get("authorization") ?? "").slice(7));
+    if (!viewer) return Response.json({ code: "PGRST301" }, { status: 401 });
+    const owner = (url.searchParams.get("owner_id") ?? "").replace(/^eq\./, "");
+    if (blockedFor.has(`${viewer}>${owner}`)) return Response.json([]);
+    const rows = url.pathname.endsWith("docs") ? published.docs : published.folders;
+    const col = url.searchParams.has("content_key") ? "content_key" : "cover_key";
+    const key = (url.searchParams.get(col) ?? "").replace(/^eq\./, "");
+    return Response.json(rows.filter((r) => r.owner === owner && r[col] === key).map(() => ({ id: "x" })));
   }
   return new Response("no simulado", { status: 404 });
 }) as typeof fetch;
@@ -128,4 +143,32 @@ test("only the owner deletes", async () => {
   assert.ok(store.has(key));
   assert.equal((await call("DELETE", key, await token(ANA))).status, 204);
   assert.ok(!store.has(key));
+});
+
+test("documents and covers of what is shown: the owner uploads them; whoever sees the profile reads them while shown", async () => {
+  const ana = await token(ANA);
+  const bruno = await token(BRUNO);
+  tokens.set(bruno, BRUNO);
+  blockedFor.clear();
+  const doc = new Uint8Array([80, 75, 3, 4, 1, 2]);
+  const docKey = `${ANA}/docs/AbCdEf123456-${sha(doc)}.docx`;
+  assert.equal((await call("PUT", docKey, ana, doc, "application/octet-stream")).status, 201, "any type: it's a copy of a document");
+  assert.equal((await call("PUT", docKey, bruno, doc, "application/octet-stream")).status, 403, "only the owner");
+  const cover = new Uint8Array([1, 1, 2, 3]);
+  const coverKey = `${ANA}/portadas/f-Carpeta1234-${sha(cover)}.png`;
+  assert.equal((await call("PUT", coverKey, ana, cover, "image/png")).status, 201);
+  assert.equal((await call("PUT", `${ANA}/portadas/f-Carpeta1234-${sha(cover)}.png`, ana, cover, "image/gif")).status, 415, "a cover is an image of its type");
+  assert.equal((await call("GET", docKey, bruno)).status, 404, "not shown yet");
+  published.docs.push({ owner: ANA, content_key: docKey });
+  published.folders.push({ owner: ANA, cover_key: coverKey });
+  const read = await call("GET", docKey, bruno);
+  assert.equal(read.status, 200);
+  assert.equal(read.headers.get("content-disposition"), "attachment", "never shown as a page");
+  assert.deepEqual(new Uint8Array(await read.arrayBuffer()), doc);
+  assert.equal((await call("GET", coverKey, bruno)).status, 200);
+  blockedFor.add(`${BRUNO}>${ANA}`);
+  assert.equal((await call("GET", docKey, bruno)).status, 404, "across a block it isn't there");
+  assert.ok(MAX_DOC_BYTES >= 20 * 1024 * 1024);
+  const big = new Uint8Array(MAX_DOC_BYTES + 1);
+  assert.equal((await call("PUT", `${ANA}/docs/AbCdEf123456-${sha(big)}.docx`, ana, big, "application/octet-stream")).status, 413);
 });

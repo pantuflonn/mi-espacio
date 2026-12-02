@@ -245,6 +245,8 @@ export interface SessionDTO {
    * the person closes it. People, follows and search come from the cloud while it's on.
    */
   cloud: { required: boolean; connected: boolean; email: string | null };
+  /** Documentos › Miiseik documentos › <account> (desktop app): the documents as ordinary files. */
+  pcFolder: string | null;
   /** The administrator: the only account that configures the app's services, sign-up and moderation. */
   isAdmin: boolean;
   username: string;
@@ -256,6 +258,18 @@ export interface SessionDTO {
 }
 
 /** The social side in the cloud (desktop app): whether the person entered, and with which account. */
+/** An account of this PC, for the entrance and «Cambiar de cuenta» (desktop app). */
+export interface AccountChoiceDTO {
+  id: string;
+  name: string;
+  email: string;
+  avatarUrl: string | null;
+  /** The one in use now. */
+  current: boolean;
+  /** Its session is kept on this PC: switching to it asks nothing. */
+  signedIn: boolean;
+}
+
 export interface SocialStatusDTO {
   /** Available here (the desktop app). */
   enabled: boolean;

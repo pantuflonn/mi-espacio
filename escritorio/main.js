@@ -45,6 +45,7 @@ let saliendo = false;
 let reinicios = [];
 let authEnNavegador = 0; // cuándo se mandó por última vez una conexión (Google, Discord…) al navegador
 let intentosCierre = 0;
+const maximizadaAntes = new Map(); // id de ventana → si estaba maximizada antes de F11
 let registro = null;
 
 if (!app.requestSingleInstanceLock()) {
@@ -74,6 +75,16 @@ app.on("will-quit", () => {
 });
 // Cualquier ventana que se abra (la principal o una de la app) sigue las mismas reglas.
 app.on("web-contents-created", (_e, contenido) => protegerNavegacion(contenido));
+// F11: pantalla completa (sin la barra de la ventana ni la de Windows) y vuelta, en cualquier ventana.
+app.on("browser-window-created", (_e, v) => {
+  v.webContents.on("before-input-event", (e, input) => {
+    if (input.type !== "keyDown" || input.key !== "F11" || input.alt || input.control || input.meta || input.shift) return;
+    e.preventDefault();
+    if (input.isAutoRepeat) return;
+    if (!v.isFullScreen()) maximizadaAntes.set(v.id, v.isMaximized());
+    v.setFullScreen(!v.isFullScreen());
+  });
+});
 
 async function iniciar() {
   Menu.setApplicationMenu(null);
@@ -140,6 +151,16 @@ async function elegirOrigen(ajustes) {
   throw new Error(`No hay ningún puerto libre entre ${PUERTO_INICIAL} y ${PUERTO_INICIAL + 49}.`);
 }
 
+/** Documentos › «Miiseik documentos» (la carpeta Documentos de Windows, aunque esté en OneDrive o en otro disco). */
+function carpetaDocumentos() {
+  if (process.env.MIISEIK_DOCUMENTOS) return process.env.MIISEIK_DOCUMENTOS;
+  try {
+    return path.join(app.getPath("documents"), `${NOMBRE} documentos`);
+  } catch {
+    return path.join(app.getPath("home"), "Documents", `${NOMBRE} documentos`);
+  }
+}
+
 function rutaServidor() {
   if (process.env.MI_ESPACIO_SERVIDOR) return process.env.MI_ESPACIO_SERVIDOR;
   if (app.isPackaged) return path.join(process.resourcesPath, "servidor", "server.js");
@@ -170,6 +191,8 @@ function arrancarServidor(ajustes) {
     MI_ESPACIO_ESCRITORIO: "1",
     // Lo social compara la versión con la mínima que pide la nube.
     MI_ESPACIO_VERSION: app.getVersion(),
+    // La carpeta de documentos que se ve en el Explorador (una subcarpeta por cuenta).
+    MIISEIK_DOCUMENTOS: carpetaDocumentos(),
   };
   delete env.ELECTRON_RUN_AS_NODE;
   servidor = utilityProcess.fork(archivo, [], { cwd: path.dirname(archivo), env, stdio: "pipe", serviceName: `${NOMBRE} (servidor)` });
@@ -276,7 +299,9 @@ function crearVentana() {
   ventana.on("close", () => {
     try {
       const b = ventana.getNormalBounds();
-      fs.writeFileSync(ESTADO_VENTANA, JSON.stringify({ width: b.width, height: b.height, maximizada: ventana.isMaximized() }));
+      // En pantalla completa (F11) se guarda cómo estaba antes: la próxima vez abre así, no en pantalla completa.
+      const maximizada = ventana.isFullScreen() ? maximizadaAntes.get(ventana.id) !== false : ventana.isMaximized();
+      fs.writeFileSync(ESTADO_VENTANA, JSON.stringify({ width: b.width, height: b.height, maximizada }));
     } catch {
       /* no importa */
     }

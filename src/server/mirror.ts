@@ -6,6 +6,8 @@ import { plainUser, type User } from "./session";
 import { DriveStorage } from "./storage/drive";
 import type { StorageProvider } from "./storage/types";
 import { ensureWorkspace, serialized } from "./workspace";
+import { pcCopySoon, pcFollowDocument, pcFollowFolder } from "./pc-folder";
+import { publishIfShown, publishSoonIfAny } from "./cloud/publish";
 import type { DocStorageDTO, StorageChoice } from "@/shared/types";
 
 /**
@@ -160,6 +162,10 @@ function userOf(userId: string): User | null {
  * upload). Called after every save of a document that is also kept in Drive.
  */
 export function schedulePush(userId: string, docId: string, delayMs = 2500) {
+  // Its readable copy in Documentos › Miiseik documentos, too; and its copy in the cloud if it is
+  // shown on the profile.
+  pcCopySoon(userId, docId);
+  publishIfShown(userId, docId);
   if (!isLocalFirst()) return;
   const r = row(userId, docId);
   if (!r || effectiveChoice(userId, r.storage_choice) !== "both") return;
@@ -341,6 +347,8 @@ function later(label: string, work: () => Promise<unknown>) {
 
 /** After a rename, a move or a delete here, the same in Drive (a copy only; the PC stays the original). */
 export function followDocument(user: User, docId: string, change: "rename" | "move" | "trash") {
+  pcFollowDocument(user, docId, change);
+  publishSoonIfAny(user.id);
   if (!isLocalFirst() || !grantInfo(user.id, "drive").connected) return;
   const r = db().prepare("SELECT * FROM documents WHERE id = ? AND user_id = ?").get(docId, user.id) as MirrorRow | undefined;
   if (!r?.drive_id || r.storage_choice === "drive") return;
@@ -355,6 +363,8 @@ export function followDocument(user: User, docId: string, change: "rename" | "mo
 }
 
 export function followFolder(user: User, folderId: string, change: "rename" | "trash") {
+  pcFollowFolder(user, folderId, change);
+  publishSoonIfAny(user.id);
   if (!isLocalFirst() || !grantInfo(user.id, "drive").connected) return;
   const f = db().prepare("SELECT name, drive_id FROM folders WHERE id = ? AND user_id = ?").get(folderId, user.id) as { name: string; drive_id: string | null } | undefined;
   if (!f?.drive_id) return;

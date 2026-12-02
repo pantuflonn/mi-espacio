@@ -4,7 +4,9 @@ import { pkcePair, randomId } from "../crypto";
 import { db, now } from "../db";
 import { consumeState, safeReturnTo } from "../google/oauth";
 import { HttpError } from "../http";
-import { isRealAccount, type User } from "../session";
+import { isRealAccount, plainUser, setActiveUser, upsertUser, type User } from "../session";
+import { isDesktop } from "../escritorio";
+import { giveOwnStore } from "../storage";
 import { setUsername, usernameOf } from "../social";
 import { getPreference } from "../workspace";
 import type { SocialStatusDTO } from "@/shared/types";
@@ -86,22 +88,70 @@ export async function finishSocialLogin(user: User, params: URLSearchParams): Pr
   }
   const meta = s.user.user_metadata ?? {};
   const avatar = [meta.avatar_url, meta.picture].find((x): x is string => typeof x === "string" && x.startsWith("https://")) ?? null;
-  // A PC used until now without an account («Usuario local»): from now on it is this Google account's.
-  if (!isRealAccount(user) && s.user.email) adoptEmail(user, s.user.email);
-  saveConnection(user.id, CLOUD_PROVIDER, {
+  const googleName = [meta.full_name, meta.name].find((x): x is string => typeof x === "string" && !!x.trim())?.trim() ?? "";
+  // Which account of this PC this Google account is: the same one as before, the one in use, or a new one.
+  const target = accountFor(user, s.user.id, s.user.email ?? null, googleName);
+  db().prepare("INSERT OR REPLACE INTO preferences (user_id, key, value) VALUES (?, ?, ?)").run(target.id, LINKED, s.user.id);
+  saveConnection(target.id, CLOUD_PROVIDER, {
     accountId: s.user.id,
     accountName: (s.user.email ?? "").toLowerCase(),
     avatarUrl: avatar,
     tokens: { access: s.access_token, refresh: s.refresh_token, expiresIn: s.expires_in },
   });
   try {
-    alignUsername(user, await ensureCloudProfile(user, s.access_token, s.user.id));
+    alignUsername(target, await ensureCloudProfile(target, s.access_token, s.user.id));
   } catch (e) {
     // Without a profile there is nothing to do there: undone, so trying again starts clean.
-    deleteConnection(user.id, CLOUD_PROVIDER);
+    deleteConnection(target.id, CLOUD_PROVIDER);
     throw e;
   }
+  if (isDesktop()) setActiveUser(target.id);
+  db().prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('desktop.last_signin', ?)").run(String(Date.now()));
   return pending.returnTo;
+}
+
+/**
+ * The account of this PC a Google account enters: the one already linked to it, the one with its
+ * email (it closed its session before), the PC's «Usuario local» (a PC used until now without an
+ * account: from now on it is this Google account's, documents included), or a new account with its
+ * own documents (Cambiar de cuenta › another Google account). Never someone else's account.
+ */
+function accountFor(current: User, cloudId: string, rawEmail: string | null, name: string): User {
+  const pick = (sql: string, ...args: string[]) => {
+    const r = db().prepare(sql).get(...args) as User | undefined;
+    return r ? plainUser(r) : null;
+  };
+  const linked =
+    pick("SELECT u.id, u.email, u.name, u.picture FROM connections c JOIN users u ON u.id = c.user_id WHERE c.provider = ? AND c.account_id = ?", CLOUD_PROVIDER, cloudId) ??
+    pick(`SELECT u.id, u.email, u.name, u.picture FROM preferences p JOIN users u ON u.id = p.user_id WHERE p.key = '${LINKED}' AND p.value = ?`, cloudId);
+  if (linked) return linked;
+  const email = (rawEmail ?? "").toLowerCase();
+  if (email) {
+    const same = pick("SELECT id, email, name, picture FROM users WHERE email = ?", email);
+    if (same && !linkedCloudId(same.id)) return same;
+  }
+  // The account in use, if it never entered with any Google account: it is this one's (a «Usuario
+  // local» takes its email; one from the old Google sign-in keeps its own).
+  if (!getConnection(current.id, CLOUD_PROVIDER) && !linkedCloudId(current.id)) {
+    if (!isRealAccount(current) && email) adoptEmail(current, email);
+    return pick("SELECT id, email, name, picture FROM users WHERE id = ?", current.id) ?? current;
+  }
+  // Outside the desktop app (lo social, optional, from Ajustes) the account in use links to it, as always.
+  if (!isDesktop()) return current;
+  if (!email) throw new HttpError(400, "no_email", "Esa cuenta de Google no tiene correo.");
+  const created = upsertUser(email, name || email.split("@")[0], null);
+  giveOwnStore(created.id);
+  return created;
+}
+
+/** The Google account (its cloud id) an account of this PC entered with; kept after closing the session. */
+const LINKED = "linked.cloudId";
+
+function linkedCloudId(userId: string): string | null {
+  const c = getConnection(userId, CLOUD_PROVIDER);
+  if (c) return c.accountId;
+  const r = db().prepare("SELECT value FROM preferences WHERE user_id = ? AND key = ?").get(userId, LINKED) as { value: string } | undefined;
+  return r?.value ?? null;
 }
 
 /** The local account takes the Google account's email (unless another account here already has it). */
@@ -167,6 +217,9 @@ export async function cloudSession(user: User): Promise<{ token: string; uid: st
 
 /** Leaves the social side on this PC: forgets the session here and closes it in Supabase. */
 export async function socialLogout(user: User): Promise<void> {
+  // Which Google account this was stays known: entering with it again comes back to these documents.
+  const c = getConnection(user.id, CLOUD_PROVIDER);
+  if (c) db().prepare("INSERT OR REPLACE INTO preferences (user_id, key, value) VALUES (?, ?, ?)").run(user.id, LINKED, c.accountId);
   let access: string | null = null;
   try {
     access = connectionTokens(user.id, CLOUD_PROVIDER)?.access ?? null;

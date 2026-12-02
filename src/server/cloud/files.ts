@@ -60,7 +60,7 @@ async function failure(res: Response): Promise<HttpError> {
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (res.status === 401) return new HttpError(401, "cloud_reauth", "La sesión de tu cuenta venció. Volvé a entrar con Google desde Ajustes › Cuenta.");
   if (res.status === 413) return new HttpError(413, "too_heavy", `Lo que se muestra en tu perfil puede pesar hasta ${megabytes(PROFILE_FILE_MAX_BYTES)}.`);
-  if (res.status === 404) return notFound("Esa imagen ya no está");
+  if (res.status === 404) return notFound("Ya no está disponible");
   return new HttpError(res.status >= 500 ? 503 : 400, "files_error", data.error ? `Los archivos de lo social respondieron: ${data.error}` : `Los archivos de lo social respondieron ${res.status}.`);
 }
 
@@ -75,6 +75,55 @@ export async function uploadProfileImage(user: User, part: ProfilePart, bytes: B
   const res = await request(key, { method: "PUT", headers: { Authorization: `Bearer ${token}`, "Content-Type": mime }, body: new Uint8Array(bytes), timeoutMs: 120_000 });
   if (!res.ok) throw await failure(res);
   return key;
+}
+
+/** Uploads a file of what the person shows (a document's copy or a cover) under the given key. */
+export async function uploadCloudFile(user: User, key: string, bytes: Buffer, mime: string): Promise<void> {
+  const { token, uid } = await cloudSession(user);
+  if (!key.startsWith(`${uid}/`)) throw badRequest("Solo se suben archivos propios");
+  const res = await request(key, { method: "PUT", headers: { Authorization: `Bearer ${token}`, "Content-Type": mime }, body: new Uint8Array(bytes), timeoutMs: 180_000 });
+  if (!res.ok) throw await failure(res);
+}
+
+/** `<hash>.<ext>` named after the content (the first 32 hex of its SHA-256). */
+export function contentName(bytes: Buffer, ext: string): string {
+  return `${crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 32)}.${ext}`;
+}
+
+export function imageExt(mime: string): string | null {
+  return EXT[mime] ?? null;
+}
+
+const SHOWN_FILE = /^(?:[df]-)?[A-Za-z0-9_-]{6,40}-[0-9a-f]{16,64}\.[a-z]{2,4}$/;
+
+/**
+ * A file of what someone shows (a document of Favoritos or of a shown folder, or a cover), from
+ * this PC's copy if it was downloaded before; otherwise from the cloud (which checks that the
+ * viewer sees it), kept for next time. Its name changes with its content, so a copy is never old.
+ */
+export async function cloudShownFile(user: User, key: string, maxBytes: number): Promise<Buffer> {
+  const [owner, folder, file] = key.split("/");
+  if (!UUID.test(owner ?? "") || (folder !== "docs" && folder !== "portadas") || !SHOWN_FILE.test(file ?? "")) throw notFound("No disponible");
+  const dir = path.join(config.dataDir, "cache", "nube", owner, folder);
+  const cached = path.join(dir, file);
+  try {
+    return await fs.readFile(cached);
+  } catch {
+    /* not downloaded yet */
+  }
+  const { token } = await cloudSession(user);
+  const res = await request(key, { headers: { Authorization: `Bearer ${token}` }, timeoutMs: 120_000 });
+  if (!res.ok) throw await failure(res);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (bytes.length > maxBytes) throw notFound("No disponible");
+  // The earlier versions of the same document or cover go (same id, another hash).
+  const sameItem = file.replace(/-[0-9a-f]{16,64}\.[a-z]{2,4}$/, "-");
+  await fs.mkdir(dir, { recursive: true });
+  for (const old of await fs.readdir(dir).catch(() => [] as string[])) {
+    if (old.startsWith(sameItem) && old !== file) await fs.rm(path.join(dir, old), { force: true }).catch(() => undefined);
+  }
+  await fs.writeFile(cached, bytes).catch(() => undefined);
+  return bytes;
 }
 
 export async function deleteCloudFile(user: User, key: string): Promise<void> {

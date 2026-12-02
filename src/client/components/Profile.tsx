@@ -122,7 +122,7 @@ export function ProfileButton() {
             <div>
               <dt>Documentos guardados en</dt>
               <dd>
-                {local ? (session.driveSaveAll ? "esta PC y Google Drive" : "esta PC") : session.storageWhere === "device" ? "esta PC" : `Google Drive (${session.drive.account ?? session.user.email})`}
+                {local ? `${session.driveSaveAll ? "esta PC y Google Drive" : "esta PC"}${session.pcFolder ? ` (Documentos › ${APP_NAME} documentos)` : ""}` : session.storageWhere === "device" ? "esta PC" : `Google Drive (${session.drive.account ?? session.user.email})`}
               </dd>
             </div>
             <div>
@@ -137,34 +137,13 @@ export function ProfileButton() {
                       : "Google"}
               </dd>
             </div>
-            <div>
-              <dt>Firma en comentarios del editor</dt>
-              <dd>{session.profile.displayName}</dd>
-            </div>
           </dl>
           <div className="profile__actions">
-            {session.profile.hasOwnAvatar && (
-              <button
-                type="button"
-                className="btn btn--small"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    setProfile(await api<ProfileDTO>("/api/profile/avatar", { method: "DELETE" }));
-                  } catch (err) {
-                    toast.error(errorMessage(err));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                Quitar foto
-              </button>
-            )}
             <Link href="/perfil" className="btn btn--small btn--primary" onClick={() => setOpen(false)}>Ver mi perfil</Link>
-            <Link href="/conexiones" className="btn btn--small" onClick={() => setOpen(false)}>Conexiones</Link>
             <Link href="/ajustes" className="btn btn--small" onClick={() => setOpen(false)}>Ajustes</Link>
+            {session.desktop && session.cloud.required && session.cloud.connected && (
+              <a href="/entrar?cambiar=1" className="btn btn--small">Cambiar de cuenta</a>
+            )}
             {signedIn && (
               <button
                 type="button"

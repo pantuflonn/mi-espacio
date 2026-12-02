@@ -128,11 +128,29 @@ const LOCAL_EMAIL = "local@localhost";
  * documents stay theirs instead of starting over as an empty "Usuario local".
  */
 export function localUser(): User {
+  // The desktop app can have several accounts (Cambiar de cuenta): the one chosen last is in use.
+  const active = activeUserId();
+  if (active) {
+    const chosen = db().prepare("SELECT id, email, name, picture FROM users WHERE id = ?").get(active) as User | undefined;
+    if (chosen) return plainUser(chosen);
+  }
   const row = db().prepare("SELECT id, email, name, picture FROM users WHERE email = ?").get(LOCAL_EMAIL) as User | undefined;
   if (row) return plainUser(row);
   const accounts = db().prepare("SELECT id, email, name, picture FROM users LIMIT 2").all() as unknown as User[];
   if (accounts.length === 1) return plainUser(accounts[0]);
   return upsertUser(LOCAL_EMAIL, "Usuario local", null);
+}
+
+const ACTIVE_USER = "desktop.active_user";
+
+/** The account in use in the desktop app, when this PC has more than one (null: the only one). */
+export function activeUserId(): string | null {
+  const row = db().prepare("SELECT value FROM app_settings WHERE key = ?").get(ACTIVE_USER) as { value: string } | undefined;
+  return row?.value || null;
+}
+
+export function setActiveUser(id: string) {
+  db().prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)").run(ACTIVE_USER, id);
 }
 
 /**

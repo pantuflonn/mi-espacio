@@ -6,10 +6,13 @@ import { avatarContent, backgroundContent, bannerContent, profileOf } from "../p
 import type { User } from "../session";
 import { isPrivate } from "../social";
 import { getPreference, setPreference } from "../workspace";
-import type { FollowRequestDTO, PersonDTO, PublicProfileDTO } from "@/shared/types";
+import { mimeFor } from "../formats";
+import type { FollowRequestDTO, PersonDTO, PublicProfileDTO, ShelfDTO, ShowcaseItemDTO } from "@/shared/types";
+import { PROFILE_FILE_MAX_BYTES } from "@/shared/limits";
 import { cloudEnabled } from "./config";
 import { CLOUD_PROVIDER } from "./gate";
-import { type ProfilePart, deleteCloudFile, fileName, uploadProfileImage } from "./files";
+import { type ProfilePart, cloudShownFile, deleteCloudFile, fileName, uploadProfileImage } from "./files";
+import { MAX_DOC_BYTES } from "./publish";
 import { CloudError, cloudRequest } from "./request";
 import { cloudSession } from "./session";
 
@@ -47,6 +50,11 @@ interface ProfileRow {
 function imageUrl(owner: string, part: ProfilePart, key: string | null | undefined): string | null {
   const name = fileName(key);
   return name ? `/api/people/${owner}/${part}?f=${encodeURIComponent(name)}` : null;
+}
+
+/** Someone's photo as the app shows it: their own (from the cloud) or else Google's. */
+export function cloudPicture(p: { id: string; avatar_key?: string | null; avatar_url: string | null }): string | null {
+  return imageUrl(p.id, "avatar", p.avatar_key) ?? avatar(p.avatar_url);
 }
 
 export function isCloudId(id: string): boolean {
@@ -192,8 +200,99 @@ export async function cloudPublicProfile(user: User, id: string): Promise<Public
     blockedByMe,
     pendingRequests: me ? await pendingRequests(token, uid) : 0,
     connections: [],
-    showcase: [],
+    showcase: canSee ? await cloudShowcase(token, p.id) : [],
   };
+}
+
+// ---------- what someone shows: Favoritos and folders (published by their PC; cloud/publish.ts) ----------
+
+interface PubDoc {
+  id: string;
+  folder_id: string | null;
+  showcase_position: number | null;
+  title: string;
+  ext: string;
+  content_key: string | null;
+  cover_key: string | null;
+  content_updated_at: string;
+}
+
+const PUB_DOC = "id,folder_id,showcase_position,title,ext,content_key,cover_key,content_updated_at";
+const fileOf = (key: string | null) => key?.split("/").pop() ?? null;
+const when = (iso: string) => Date.parse(iso) || Date.now();
+
+function shownDocCover(owner: string, d: Pick<PubDoc, "id" | "cover_key">): string | null {
+  const f = fileOf(d.cover_key);
+  return f ? `/api/people/${owner}/showcase/${d.id}/cover?f=${encodeURIComponent(f)}` : null;
+}
+
+function showcaseItemOf(owner: string, d: PubDoc): ShowcaseItemDTO {
+  return { id: d.id, title: d.title, ext: d.ext, hasCover: !!d.cover_key, coverUrl: shownDocCover(owner, d), updatedAt: when(d.content_updated_at) };
+}
+
+async function cloudShowcase(token: string, owner: string): Promise<ShowcaseItemDTO[]> {
+  const rows = await cloudRequest<PubDoc[]>(`/rest/v1/published_docs?owner_id=eq.${owner}&showcase_position=not.is.null&select=${PUB_DOC}&order=showcase_position`, { token }).catch(
+    () => [] as PubDoc[],
+  );
+  return rows.map((d) => showcaseItemOf(owner, d));
+}
+
+/** The folders someone shows on their profile and their documents (the database decides if the viewer sees them). */
+export async function cloudShelf(user: User, owner: string): Promise<ShelfDTO> {
+  requireCloudId(owner);
+  const { token } = await cloudSession(user);
+  const [folders, docs] = await Promise.all([
+    cloudRequest<{ id: string; name: string; cover_key: string | null }[]>(`/rest/v1/published_folders?owner_id=eq.${owner}&select=id,name,cover_key&order=position,created_at`, { token }),
+    cloudRequest<PubDoc[]>(`/rest/v1/published_docs?owner_id=eq.${owner}&folder_id=not.is.null&select=${PUB_DOC}&order=created_at`, { token }),
+  ]);
+  const names = new Map(folders.map((f) => [f.id, f.name]));
+  return {
+    folders: folders.map((f) => {
+      const cover = fileOf(f.cover_key);
+      return {
+        id: f.id,
+        name: f.name,
+        coverUrl: cover ? `/api/people/${owner}/folders/${f.id}/cover?f=${encodeURIComponent(cover)}` : null,
+        documents: docs
+          .filter((d) => d.folder_id === f.id)
+          .map((d) => ({ id: d.id, title: d.title, ext: d.ext, folderId: f.id, folderName: names.get(f.id) ?? "", coverUrl: shownDocCover(owner, d), updatedAt: when(d.content_updated_at) })),
+      };
+    }),
+  };
+}
+
+async function shownDoc(user: User, owner: string, docId: string): Promise<{ token: string; doc: PubDoc }> {
+  requireCloudId(owner);
+  requireCloudId(docId);
+  const { token } = await cloudSession(user);
+  const rows = await cloudRequest<PubDoc[]>(`/rest/v1/published_docs?owner_id=eq.${owner}&id=eq.${docId}&select=${PUB_DOC}`, { token });
+  if (!rows[0]) throw notFound("Ese documento ya no está en su perfil");
+  return { token, doc: rows[0] };
+}
+
+/** A document someone shows (Favoritos or a shown folder): its card and its owner's name. */
+export async function cloudShowcaseMeta(user: User, owner: string, docId: string): Promise<ShowcaseItemDTO & { ownerName: string }> {
+  const { token, doc } = await shownDoc(user, owner, docId);
+  const p = await cloudRequest<{ display_name: string | null; username: string }[]>(`/rest/v1/profiles?id=eq.${owner}&select=display_name,username`, { token });
+  return { ...showcaseItemOf(owner, doc), ownerName: p[0]?.display_name || p[0]?.username || "" };
+}
+
+/** Its content (a copy in the cloud; each PC downloads each version once). */
+export async function cloudShowcaseContent(user: User, owner: string, docId: string): Promise<{ bytes: Buffer; mime: string; fileName: string; title: string }> {
+  const { doc } = await shownDoc(user, owner, docId);
+  if (!doc.content_key) throw notFound("Ese documento todavía no subió");
+  const bytes = await cloudShownFile(user, doc.content_key, MAX_DOC_BYTES);
+  return { bytes, mime: mimeFor(doc.ext), fileName: `${doc.title}.${doc.ext}`, title: doc.title };
+}
+
+const IMAGE_MIME: Record<string, string> = { webp: "image/webp", jpg: "image/jpeg", png: "image/png", gif: "image/gif", avif: "image/avif" };
+
+/** A cover of what someone shows, by its file name (`?f=`): it never changes, so it's cached for good. */
+export async function cloudShownCover(user: User, owner: string, file: string | null): Promise<{ bytes: Buffer; mime: string }> {
+  requireCloudId(owner);
+  if (!file || !/^[df]-[A-Za-z0-9_-]{6,40}-[0-9a-f]{16,64}\.(webp|jpg|png|gif|avif)$/.test(file)) throw notFound("Sin portada");
+  const bytes = await cloudShownFile(user, `${owner}/portadas/${file}`, PROFILE_FILE_MAX_BYTES);
+  return { bytes, mime: IMAGE_MIME[file.split(".").pop() ?? ""] ?? "application/octet-stream" };
 }
 
 /** The person's own profile (kept on this PC) with what the cloud knows: followers, following and requests. */

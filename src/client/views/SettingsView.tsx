@@ -140,6 +140,22 @@ export function SettingsView() {
             <p className="settings__note">Tus documentos se guardan en tu Google Drive, en la carpeta «Mi Espacio de Trabajo».</p>
           )}
         </SettingsGroup>
+        {session.pcFolder && (
+          <SettingsGroup title="Carpeta en tu PC">
+            <p className="settings__note">
+              Todos tus documentos también están como archivos comunes en <strong>{session.pcFolder}</strong>, una carpeta por cada carpeta de la app: los
+              podés buscar, abrir con Word o copiar desde el Explorador. Lo que cambies ahí aparece en la app, y lo que borres en la app va a la carpeta
+              «.papelera» de ahí.
+            </p>
+            <button
+              type="button"
+              className="btn btn--small"
+              onClick={() => void api("/api/carpeta-pc", { method: "POST" }).catch((e) => toast.error(errorMessage(e)))}
+            >
+              Abrir carpeta
+            </button>
+          </SettingsGroup>
+        )}
         <SettingsGroup title="Firma en el editor">
           <p className="settings__note">Tu nombre ({session.profile.displayName}) es el que firma los comentarios y cambios en el editor.</p>
         </SettingsGroup>

@@ -37,7 +37,7 @@ interface Row {
   deleted_at: number | null;
 }
 
-function cleanBody(raw: unknown): string {
+export function cleanBody(raw: unknown): string {
   if (typeof raw !== "string") throw badRequest("Falta el texto del comentario");
   const body = raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").replace(/\n{3,}/g, "\n\n").trim();
   if (!body) throw badRequest("El comentario está vacío");

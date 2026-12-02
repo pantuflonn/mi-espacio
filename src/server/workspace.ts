@@ -9,6 +9,8 @@ import { HttpError, badRequest, notFound } from "./http";
 import type { User } from "./session";
 import { storageFor } from "./storage";
 import { driveOnly, driveStorage, followDocument, followFolder, schedulePush, storageDTO } from "./mirror";
+import { pcFolderCreated, pcPickUp } from "./pc-folder";
+import { publishSoonIfAny } from "./cloud/publish";
 import type { RemoteFile, StorageProvider } from "./storage/types";
 import type { DocumentDTO, FolderDTO, RevisionDTO, SortMode } from "@/shared/types";
 import { LOCAL_IMAGE_MAX_BYTES, megabytes } from "@/shared/limits";
@@ -347,6 +349,7 @@ export async function createFolder(user: User, rawName: unknown): Promise<Folder
   db()
     .prepare("INSERT INTO folders (id, user_id, name, remote_id, sort_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .run(id, user.id, name, remote.id, sort, t, t);
+  pcFolderCreated(user, id);
   return getFolder(user, id);
 }
 
@@ -387,6 +390,7 @@ export async function reorderFolders(user: User, ids: unknown): Promise<void> {
   const ws = await ensureWorkspace(user);
   background("folder order in Drive", () => Promise.all(ordered.map((id, i) => ws.storage.setAppProperties(byId.get(id)!.remote_id, { wsSort: String(i) }))));
   setPreference(user, "sort.folders", "manual");
+  publishSoonIfAny(user.id);
 }
 
 // ---------- documents ----------
@@ -519,6 +523,8 @@ export async function reorderDocuments(user: User, folderId: string, ids: unknow
 // ---------- content, saving, conflicts, history ----------
 
 export async function documentContent(user: User, id: string): Promise<{ doc: DocumentDTO; bytes: Buffer; mime: string }> {
+  // Edited in Documentos › Miiseik documentos (with Word, say): that content first.
+  await pcPickUp(user, id);
   const row = getDocRow(user.id, id);
   const store = await contentStore(user, row);
   const bytes = await store.storage.download(store.id);
@@ -596,6 +602,28 @@ export function saveContent(user: User, id: string, bytes: Buffer, opts: SaveOpt
       schedulePush(user.id, id);
     }
     db().prepare("UPDATE folders SET updated_at = ? WHERE id = ?").run(t, row.folder_id);
+    return getDocument(user, id);
+  });
+}
+
+/**
+ * The document's copy in Documentos › Miiseik documentos was edited outside the app: that content
+ * becomes the current version (the one it replaces stays in the history, kept for good).
+ */
+export function replaceFromPc(user: User, id: string, bytes: Buffer): Promise<DocumentDTO> {
+  return serialized(`doc:${id}`, async () => {
+    const row = getDocRow(user.id, id);
+    const store = await contentStore(user, row);
+    if (store.viaDrive) return docDTO(row);
+    const meta = await store.storage.getMeta(store.id);
+    if (meta.revision) await store.storage.keepRevision(store.id, meta.revision).catch(() => undefined);
+    const updated = await store.storage.updateContent(store.id, bytes, row.mime);
+    const t = now();
+    db()
+      .prepare("UPDATE documents SET content_version = content_version + 1, remote_revision = ?, size = ?, content_updated_at = ?, updated_at = ? WHERE id = ?")
+      .run(updated.revision, updated.size, t, t, id);
+    db().prepare("UPDATE folders SET updated_at = ? WHERE id = ?").run(t, row.folder_id);
+    schedulePush(user.id, id);
     return getDocument(user, id);
   });
 }
@@ -725,6 +753,7 @@ export async function setCover(user: User, kind: "folder" | "document", id: stri
   }
   db().prepare(`UPDATE ${table} SET cover_remote_id = ?, cover_mime = ?, cover_updated_at = ?, updated_at = ? WHERE id = ?`).run(coverId, mime, now(), now(), id);
   background("cover link in Drive", () => ws.storage.setAppProperties(row.remote_id, { wsCover: coverId }));
+  publishSoonIfAny(user.id);
 }
 
 export async function removeCover(user: User, kind: "folder" | "document", id: string): Promise<void> {
@@ -737,6 +766,7 @@ export async function removeCover(user: User, kind: "folder" | "document", id: s
   });
   db().prepare(`UPDATE ${table} SET cover_remote_id = NULL, cover_mime = NULL, cover_updated_at = NULL, updated_at = ? WHERE id = ?`).run(now(), id);
   background("cover link in Drive", () => ws.storage.setAppProperties(row.remote_id, { wsCover: null }));
+  publishSoonIfAny(user.id);
 }
 
 /** Cover bytes, from a disk cache keyed by the cover's Drive id and version (Drive stays the original). */
