@@ -4,7 +4,7 @@ import { usernameOf } from "./social";
 import { ensureWorkspace, getPreference, setPreference } from "./workspace";
 import { db } from "./db";
 import type { ProfileDTO, ThemePref } from "@/shared/types";
-import { PROFILE_FILE_MAX_BYTES, megabytes } from "@/shared/limits";
+import { PROFILE_FILE_MAX_BYTES, isProfileVideo, looksLikeVideo, megabytes } from "@/shared/limits";
 
 /**
  * The user's profile: display name, photo, banner, background and theme. Stored as preferences; the
@@ -139,18 +139,21 @@ const LOOK: Record<LookPart, { file: string; of: string; label: string; missing:
   background: { file: "fondo", of: "del fondo", label: "El fondo", missing: "Sin fondo" },
 };
 
-function lookOf(user: User, part: LookPart): { url: string | null; color: string | null } {
+function lookOf(user: User, part: LookPart): { url: string | null; color: string | null; video: boolean } {
   const own = getPreference(user, `${part}.remote_id`);
   const color = getPreference(user, `${part}.color`);
   return {
     url: own ? `/api/people/${user.id}/${part}?v=${getPreference(user, `${part}.updated`) ?? "0"}` : null,
     color: color && COLOR.test(color) ? color.toLowerCase() : null,
+    video: !!own && isProfileVideo(getPreference(user, `${part}.mime`)),
   };
 }
 
 async function setLookImage(user: User, part: LookPart, bytes: Buffer, mime: string) {
-  if (!IMAGE_TYPES.has(mime)) throw badRequest(`${LOOK[part].label} tiene que ser una imagen (WebP, JPEG, PNG, GIF o AVIF)`);
-  if (bytes.length > PROFILE_FILE_MAX_BYTES) throw tooHeavy(`La imagen ${LOOK[part].of}`, bytes.length);
+  const video = isProfileVideo(mime);
+  if (!IMAGE_TYPES.has(mime) && !video) throw badRequest(`${LOOK[part].label} tiene que ser una imagen (WebP, JPEG, PNG, GIF o AVIF) o un video (MP4 o WebM)`);
+  if (video && !looksLikeVideo(bytes, mime)) throw badRequest("Ese archivo no parece un video MP4 o WebM válido");
+  if (bytes.length > PROFILE_FILE_MAX_BYTES) throw tooHeavy(`${video ? "El video" : "La imagen"} ${LOOK[part].of}`, bytes.length);
   await storeImage(user, part, LOOK[part].file, bytes, mime);
 }
 
@@ -171,11 +174,13 @@ export interface Banner {
   bannerUrl: string | null;
   /** The color behind it, or the whole banner without an image (#rrggbb); null: the app's own. */
   bannerColor: string | null;
+  /** The banner is a video (MP4 or WebM), not an image. */
+  bannerVideo: boolean;
 }
 
 export function bannerOf(user: User): Banner {
   const l = lookOf(user, "banner");
-  return { bannerUrl: l.url, bannerColor: l.color };
+  return { bannerUrl: l.url, bannerColor: l.color, bannerVideo: l.video };
 }
 
 export async function setBanner(user: User, bytes: Buffer, mime: string): Promise<Banner> {
@@ -204,11 +209,13 @@ export interface Background {
   backgroundUrl: string | null;
   /** #rrggbb; null: the app's own (the theme's). */
   backgroundColor: string | null;
+  /** The background is a video (MP4 or WebM), not an image. */
+  backgroundVideo: boolean;
 }
 
 export function backgroundOf(user: User): Background {
   const l = lookOf(user, "background");
-  return { backgroundUrl: l.url, backgroundColor: l.color };
+  return { backgroundUrl: l.url, backgroundColor: l.color, backgroundVideo: l.video };
 }
 
 export async function setBackground(user: User, bytes: Buffer, mime: string): Promise<Background> {

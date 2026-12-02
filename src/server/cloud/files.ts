@@ -4,7 +4,7 @@ import path from "node:path";
 import { config } from "../config";
 import { HttpError, badRequest, notFound } from "../http";
 import type { User } from "../session";
-import { PROFILE_FILE_MAX_BYTES, megabytes } from "@/shared/limits";
+import { PROFILE_FILE_MAX_BYTES, isProfileVideo, megabytes } from "@/shared/limits";
 import { OFFLINE } from "./request";
 import { cloudSession } from "./session";
 
@@ -19,9 +19,9 @@ import { cloudSession } from "./session";
 
 export type ProfilePart = "avatar" | "banner" | "background";
 
-const EXT: Record<string, string> = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/avif": "avif" };
+const EXT: Record<string, string> = { "image/webp": "webp", "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/avif": "avif", "video/mp4": "mp4", "video/webm": "webm" };
 const MIME: Record<string, string> = Object.fromEntries(Object.entries(EXT).map(([m, e]) => [e, m]));
-const FILE = /^(avatar|banner|background)-([0-9a-f]{16,64})\.(webp|jpg|png|gif|avif)$/;
+const FILE = /^(avatar|banner|background)-([0-9a-f]{16,64})\.(webp|jpg|png|gif|avif|mp4|webm)$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const NAMES: Record<ProfilePart, string> = { avatar: "La foto", banner: "La imagen del banner", background: "La imagen del fondo" };
@@ -67,7 +67,7 @@ async function failure(res: Response): Promise<HttpError> {
 /** Uploads an image of the person's profile; returns its key (the earlier version of that part is removed there). */
 export async function uploadProfileImage(user: User, part: ProfilePart, bytes: Buffer, mime: string): Promise<string> {
   const ext = EXT[mime];
-  if (!ext) throw badRequest("La imagen tiene que ser WebP, JPEG, PNG, GIF o AVIF");
+  if (!ext || (part === "avatar" && isProfileVideo(mime))) throw badRequest("La imagen tiene que ser WebP, JPEG, PNG, GIF o AVIF");
   checkProfileImage(part, bytes);
   const { token, uid } = await cloudSession(user);
   const hash = crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 32);
@@ -107,7 +107,9 @@ export async function cloudShownFile(user: User, key: string, maxBytes: number):
   const dir = path.join(config.dataDir, "cache", "nube", owner, folder);
   const cached = path.join(dir, file);
   try {
-    return await fs.readFile(cached);
+    const hit = await fs.readFile(cached);
+    touch(cached);
+    return hit;
   } catch {
     /* not downloaded yet */
   }
@@ -123,6 +125,7 @@ export async function cloudShownFile(user: User, key: string, maxBytes: number):
     if (old.startsWith(sameItem) && old !== file) await fs.rm(path.join(dir, old), { force: true }).catch(() => undefined);
   }
   await fs.writeFile(cached, bytes).catch(() => undefined);
+  void trimCloudCache();
   return bytes;
 }
 
@@ -139,17 +142,19 @@ export async function deleteCloudFile(user: User, key: string): Promise<void> {
  */
 export async function cloudProfileImage(user: User, owner: string, part: ProfilePart, file: string): Promise<{ bytes: Buffer; mime: string }> {
   const m = FILE.exec(file);
-  if (!UUID.test(owner) || !m || m[1] !== part) throw notFound("Sin imagen");
+  if (!UUID.test(owner) || !m || m[1] !== part || (part === "avatar" && (m[3] === "mp4" || m[3] === "webm"))) throw notFound("Sin imagen");
   const mime = MIME[m[3]];
   const dir = path.join(config.dataDir, "cache", "nube", owner);
   const cached = path.join(dir, file);
   try {
-    return { bytes: await fs.readFile(cached), mime };
+    const hit = await fs.readFile(cached);
+    touch(cached);
+    return { bytes: hit, mime };
   } catch {
     /* not downloaded yet */
   }
   const { token } = await cloudSession(user);
-  const res = await request(`${owner}/perfil/${file}`, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await request(`${owner}/perfil/${file}`, { headers: { Authorization: `Bearer ${token}` }, timeoutMs: 120_000 });
   if (!res.ok) throw await failure(res);
   const bytes = Buffer.from(await res.arrayBuffer());
   if (bytes.length > PROFILE_FILE_MAX_BYTES) throw notFound("Sin imagen");
@@ -158,5 +163,53 @@ export async function cloudProfileImage(user: User, owner: string, part: Profile
     if (old.startsWith(`${part}-`) && old !== file) await fs.rm(path.join(dir, old), { force: true }).catch(() => undefined);
   }
   await fs.writeFile(cached, bytes).catch(() => undefined);
+  void trimCloudCache();
   return { bytes, mime };
+}
+
+// ---------- the copies of what other people show: this PC keeps only so much ----------
+
+/** What the copies of other people's files (photos, banners, backgrounds, documents, covers) may take on this PC. */
+export const CLOUD_CACHE_MAX_BYTES = 300 * 1024 * 1024;
+let trimmedAt = 0;
+
+/** Marks a copy as used now, so the oldest ones are the first to go. */
+function touch(file: string) {
+  const now = new Date();
+  void fs.utimes(file, now, now).catch(() => undefined);
+}
+
+async function cachedFiles(dir: string): Promise<{ file: string; size: number; used: number }[]> {
+  const out: { file: string; size: number; used: number }[] = [];
+  for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...(await cachedFiles(full)));
+    else if (entry.isFile()) {
+      const st = await fs.stat(full).catch(() => null);
+      if (st) out.push({ file: full, size: st.size, used: st.mtimeMs });
+    }
+  }
+  return out;
+}
+
+/**
+ * When the copies pass `max`, the least recently used go until they take 80 % of it (they come
+ * back from the cloud if they are needed again). At most once every ten minutes, unless `force`.
+ * Returns how many files it removed.
+ */
+export async function trimCloudCache(max = CLOUD_CACHE_MAX_BYTES, opts: { dir?: string; force?: boolean } = {}): Promise<number> {
+  const now = Date.now();
+  if (!opts.force && now - trimmedAt < 10 * 60 * 1000) return 0;
+  trimmedAt = now;
+  const files = await cachedFiles(opts.dir ?? path.join(config.dataDir, "cache", "nube"));
+  let total = files.reduce((n, f) => n + f.size, 0);
+  if (total <= max) return 0;
+  let removed = 0;
+  for (const f of files.sort((a, b) => a.used - b.used)) {
+    if (total <= max * 0.8) break;
+    await fs.rm(f.file, { force: true }).catch(() => undefined);
+    total -= f.size;
+    removed++;
+  }
+  return removed;
 }

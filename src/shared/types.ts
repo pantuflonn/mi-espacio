@@ -91,9 +91,13 @@ export interface PublicProfileDTO {
   /** The banner, which covers the whole profile card: an image the owner chose, and/or a color (#rrggbb). */
   bannerUrl: string | null;
   bannerColor: string | null;
+  /** The banner is a video (MP4 or WebM) that plays on a loop, not an image. */
+  bannerVideo: boolean;
   /** The background around the card on the profile page: an image and/or a color; null: the theme's. */
   backgroundUrl: string | null;
   backgroundColor: string | null;
+  /** The background is a video (MP4 or WebM) that plays on a loop, not an image. */
+  backgroundVideo: boolean;
   bio: string;
   memberSince: number;
   followers: number;

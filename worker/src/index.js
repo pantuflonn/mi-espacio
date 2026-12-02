@@ -7,7 +7,8 @@
  * (ES256, verificado con las claves públicas del proyecto) y quién puede ver qué lo decide la misma
  * base, con su Row Level Security (se le pregunta con el token de quien mira).
  *
- *   PUT    /f/<uid>/perfil/<parte>-<sha256>.<ext>           foto, banner o fondo (hasta 5 MB; reemplaza la anterior de esa parte)
+ *   PUT    /f/<uid>/perfil/<parte>-<sha256>.<ext>           foto, banner o fondo (hasta 5 MB; reemplaza la anterior de esa parte;
+ *                                                            el banner y el fondo pueden ser un video mp4 o webm)
  *   PUT    /f/<uid>/docs/<id>-<sha256>.<ext>                copia de un documento mostrado (hasta 20 MB)
  *   PUT    /f/<uid>/portadas/<d|f>-<id>-<sha256>.<ext>      portada de un documento o una carpeta mostrados (hasta 5 MB)
  *   GET    /f/<clave>                                       leer (quien puede ver el perfil y ese archivo está en él; caché de un año)
@@ -21,11 +22,13 @@
 
 export const MAX_BYTES = 5 * 1024 * 1024;
 export const MAX_DOC_BYTES = 20 * 1024 * 1024;
-const TYPES = { webp: "image/webp", jpg: "image/jpeg", png: "image/png", gif: "image/gif", avif: "image/avif" };
+const TYPES = { webp: "image/webp", jpg: "image/jpeg", png: "image/png", gif: "image/gif", avif: "image/avif", mp4: "video/mp4", webm: "video/webm" };
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const IMG = "webp|jpg|png|gif|avif";
+// The banner and the background can also be a short video; the photo and the covers can't.
+const LOOK_MEDIA = `${IMG}|mp4|webm`;
 const DOC_EXTS = "docx|docm|dotx|dotm|doc|dot|odt|ott|fodt|rtf|txt|md|html|htm|tex";
-const PERFIL = new RegExp(`^(${UUID})/perfil/(avatar|banner|background)-([0-9a-f]{16,64})\\.(${IMG})$`);
+const PERFIL = new RegExp(`^(${UUID})/perfil/(?:(avatar)-([0-9a-f]{16,64})\\.(${IMG})|(banner|background)-([0-9a-f]{16,64})\\.(${LOOK_MEDIA}))$`);
 const DOC = new RegExp(`^(${UUID})/docs/([A-Za-z0-9_-]{6,40})-([0-9a-f]{16,64})\\.(${DOC_EXTS})$`);
 const PORTADA = new RegExp(`^(${UUID})/portadas/([df])-([A-Za-z0-9_-]{6,40})-([0-9a-f]{16,64})\\.(${IMG})$`);
 const CACHE = "private, max-age=31536000, immutable";
@@ -33,7 +36,12 @@ const CACHE = "private, max-age=31536000, immutable";
 /** What a key names: whose it is, which kind of file, its hash and extension. */
 export function parseKey(key) {
   let m = PERFIL.exec(key);
-  if (m) return { owner: m[1], kind: "perfil", hash: m[3], ext: m[4], replaces: `${m[1]}/perfil/${m[2]}-`, max: MAX_BYTES, type: TYPES[m[4]] };
+  if (m) {
+    const part = m[2] ?? m[5];
+    const hash = m[3] ?? m[6];
+    const ext = m[4] ?? m[7];
+    return { owner: m[1], kind: "perfil", hash, ext, replaces: `${m[1]}/perfil/${part}-`, max: MAX_BYTES, type: TYPES[ext] };
+  }
   m = DOC.exec(key);
   if (m) return { owner: m[1], kind: "doc", hash: m[3], ext: m[4], replaces: null, max: MAX_DOC_BYTES, type: "application/octet-stream" };
   m = PORTADA.exec(key);
@@ -120,19 +128,27 @@ async function canRead(env, token, k, key) {
   return docs === 404 && folders === 404 ? 404 : docs !== 404 ? docs : folders;
 }
 
-const tooHeavy = (k) => problem(413, k.kind === "doc" ? "El documento pesa más de 20 MB" : "La imagen pesa más de 5 MB");
+/** Whether the first bytes are an MP4 («ftyp») or a WebM (EBML header), as the extension says. */
+export function looksLikeVideo(head, ext) {
+  if (head.length < 12) return false;
+  if (ext === "mp4") return String.fromCharCode(head[4], head[5], head[6], head[7]) === "ftyp";
+  return head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3;
+}
+
+const tooHeavy = (k) => problem(413, k.kind === "doc" ? "El documento pesa más de 20 MB" : "El archivo pesa más de 5 MB");
 
 async function put(request, env, key, k) {
   const claims = await verifyToken(bearer(request), env);
   if (!claims) return problem(401, "Sesión inválida o vencida");
   if (claims.sub !== k.owner) return problem(403, "Solo el dueño sube sus archivos");
   const type = (request.headers.get("Content-Type") ?? "").split(";")[0].trim();
-  if (k.kind !== "doc" && type !== k.type) return problem(415, "Tipo de imagen no permitido");
+  if (k.kind !== "doc" && type !== k.type) return problem(415, "Tipo de archivo no permitido");
   if (Number(request.headers.get("Content-Length") ?? 0) > k.max) return tooHeavy(k);
   const body = await request.arrayBuffer();
   if (body.byteLength === 0) return problem(400, k.kind === "doc" ? "El documento está vacío" : "La imagen está vacía");
   if (body.byteLength > k.max) return tooHeavy(k);
   if (!hex(await crypto.subtle.digest("SHA-256", body)).startsWith(k.hash)) return problem(400, "El nombre no coincide con el contenido");
+  if ((k.ext === "mp4" || k.ext === "webm") && !looksLikeVideo(new Uint8Array(body, 0, Math.min(12, body.byteLength)), k.ext)) return problem(415, "El archivo no es un video MP4 o WebM");
   await env.ARCHIVOS.put(key, body, { httpMetadata: { contentType: k.type, cacheControl: CACHE } });
   // One file per part of the profile: the earlier versions go. (Documents and covers: the app
   // deletes the earlier one once the profile points at the new one.)

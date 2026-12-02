@@ -18,6 +18,32 @@ export class HttpError extends Error {
 export const badRequest = (message: string) => new HttpError(400, "bad_request", message);
 export const notFound = (message = "No encontrado") => new HttpError(404, "not_found", message);
 
+/**
+ * A file's bytes as a response, answering `Range: bytes=…` (a video needs it to loop and to seek).
+ * Without a range: the whole file (200). With one: that part (206), or 416 if it is outside the file.
+ */
+export function bytesResponse(req: NextRequest, bytes: Buffer, headers: Record<string, string>): Response {
+  const base = { ...headers, "Accept-Ranges": "bytes" };
+  const asked = /^bytes=(\d*)-(\d*)$/.exec((req.headers.get("range") ?? "").trim());
+  if (!asked || (asked[1] === "" && asked[2] === "")) {
+    return new Response(new Uint8Array(bytes), { headers: { ...base, "Content-Length": String(bytes.length) } });
+  }
+  const size = bytes.length;
+  let start: number;
+  let end: number;
+  if (asked[1] === "") {
+    // «bytes=-500»: the last 500 bytes.
+    start = Math.max(0, size - Number(asked[2]));
+    end = size - 1;
+  } else {
+    start = Number(asked[1]);
+    end = asked[2] === "" ? size - 1 : Math.min(Number(asked[2]), size - 1);
+  }
+  if (!(start <= end) || start >= size) return new Response(null, { status: 416, headers: { ...base, "Content-Range": `bytes */${size}` } });
+  const part = bytes.subarray(start, end + 1);
+  return new Response(new Uint8Array(part), { status: 206, headers: { ...base, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(part.length) } });
+}
+
 export function json(data: unknown, init?: ResponseInit) {
   return NextResponse.json(data, { ...init, headers: { "Cache-Control": "no-store", ...(init?.headers ?? {}) } });
 }

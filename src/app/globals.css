@@ -659,6 +659,13 @@ label.field .pp-handle-input > span { font-size: 15px; }
    stays still while the page scrolls (except on small screens). */
 .pp-layout { min-height: 100%; }
 @media (max-width: 1299px) { .pp-layout { display: flow-root; } }
+/* A video as the banner or the background: behind the content, filling the box (the page one stays still). */
+.look-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; pointer-events: none; }
+.look-video--fixed { position: fixed; }
+.pp-card, .look-preview, .look-preview__card { isolation: isolate; }
+.look-preview__card { overflow: hidden; }
+.pp-layout--video { position: relative; isolation: isolate; clip-path: inset(0); }
+@media (max-width: 760px) { .look-video--fixed { position: absolute; } }
 .pp-layout[data-look] { background-size: cover; background-position: center; background-attachment: fixed; }
 @media (max-width: 760px) { .pp-layout[data-look] { background-attachment: scroll; } }
 .pp-layout[data-tone] .favorites__head h2, .pp-layout[data-tone] .fav-title { color: var(--look-ink); }

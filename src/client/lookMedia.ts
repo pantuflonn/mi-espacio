@@ -1,0 +1,46 @@
+"use client";
+
+import { PROFILE_FILE_MAX_BYTES, PROFILE_VIDEO_MAX_SECONDS, isProfileVideo, megabytes } from "@/shared/limits";
+
+/** What a file chosen for the banner or the background is: image or video, and its size in pixels. */
+export interface LookFileInfo {
+  video: boolean;
+  width: number;
+  height: number;
+}
+
+/**
+ * Looks at a file chosen for the banner or the background before sending it: a video has to be MP4
+ * or WebM, weigh up to 5 MB, last up to 20 seconds and be playable here. Throws a message otherwise.
+ */
+export async function inspectLookFile(file: File): Promise<LookFileInfo> {
+  if (file.type.startsWith("video/")) {
+    if (!isProfileVideo(file.type)) throw new Error("Los videos tienen que ser MP4 o WebM");
+    if (file.size > PROFILE_FILE_MAX_BYTES) {
+      throw new Error(`El video pesa ${megabytes(file.size)} y lo que se muestra en tu perfil puede pesar hasta ${megabytes(PROFILE_FILE_MAX_BYTES)}. Probá con uno más corto o comprimilo (por ejemplo con HandBrake).`);
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const video = document.createElement("video");
+      video.preload = "metadata";
+      video.muted = true;
+      video.src = url;
+      await new Promise<void>((resolve, reject) => {
+        video.addEventListener("loadedmetadata", () => resolve(), { once: true });
+        video.addEventListener("error", () => reject(new Error("No se pudo leer ese video. Usá un MP4 (H.264) o un WebM.")), { once: true });
+      });
+      if (!(video.duration <= PROFILE_VIDEO_MAX_SECONDS)) {
+        throw new Error(`El video dura ${Number.isFinite(video.duration) ? `${Math.round(video.duration)} segundos` : "demasiado"} y puede durar hasta ${PROFILE_VIDEO_MAX_SECONDS}. Cortalo a una parte más corta.`);
+      }
+      return { video: true, width: video.videoWidth, height: video.videoHeight };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  if (!file.type.startsWith("image/")) throw new Error("Elegí una imagen o un video (MP4 o WebM)");
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw new Error("No se pudo leer la imagen");
+  const info = { video: false, width: bitmap.width, height: bitmap.height };
+  bitmap.close();
+  return info;
+}

@@ -46,6 +46,11 @@ interface ProfileRow {
   background_color?: string | null;
 }
 
+/** Whether a banner or background key names a video (its extension says so). */
+function isVideoKey(key: string | null | undefined): boolean {
+  return /\.(mp4|webm)$/.test(fileName(key) ?? "");
+}
+
 /** Someone's photo, banner or background from the cloud, through this PC's server (which keeps a copy). */
 function imageUrl(owner: string, part: ProfilePart, key: string | null | undefined): string | null {
   const name = fileName(key);
@@ -185,8 +190,10 @@ export async function cloudPublicProfile(user: User, id: string): Promise<Public
     avatarUrl: imageUrl(p.id, "avatar", p.avatar_key) ?? avatar(p.avatar_url),
     bannerUrl: imageUrl(p.id, "banner", p.banner_key),
     bannerColor: p.banner_color ?? null,
+    bannerVideo: isVideoKey(p.banner_key),
     backgroundUrl: imageUrl(p.id, "background", p.background_key),
     backgroundColor: p.background_color ?? null,
+    backgroundVideo: isVideoKey(p.background_key),
     bio: canSee ? (details[0]?.bio ?? "") : "",
     memberSince: Date.parse(p.created_at ?? "") || Date.now(),
     ...n,

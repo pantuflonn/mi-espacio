@@ -4,13 +4,15 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ProfileDTO, PublicProfileDTO } from "@/shared/types";
-import { PROFILE_FILE_MAX_BYTES } from "@/shared/limits";
+import { PROFILE_FILE_MAX_BYTES, PROFILE_VIDEO_MAX_SECONDS, isProfileVideo, megabytes } from "@/shared/limits";
 import { api, errorMessage } from "../api";
 import { prepareCover } from "../image";
+import { inspectLookFile } from "../lookMedia";
 import { useTone, type Tone } from "../tone";
 import { Favorites } from "../components/Favorites";
 import { Menu } from "../components/Menu";
 import { ConfirmModal, Modal } from "../components/Modal";
+import { LookVideo } from "../components/LookVideo";
 import { FollowListModal, ReportDialog, RequestsModal } from "../components/People";
 import { Avatar } from "../components/Profile";
 import { ProfileShelf } from "../components/ProfileShelf";
@@ -50,7 +52,7 @@ export function ProfileView({ id }: { id?: string }) {
   useEffect(() => {
     void load();
   }, [load]);
-  const backgroundTone = useTone(profile?.backgroundUrl ?? null, profile?.backgroundColor ?? null);
+  const backgroundTone = useTone(profile?.backgroundUrl ?? null, profile?.backgroundColor ?? null, profile?.backgroundVideo ?? false);
 
   if (error) {
     return (
@@ -65,10 +67,11 @@ export function ProfileView({ id }: { id?: string }) {
   // The background (the space around the card) is the owner's: an image and/or a color, or the theme's.
   return (
     <div
-      className="pp-layout"
+      className={profile.backgroundVideo ? "pp-layout pp-layout--video" : "pp-layout"}
       {...lookAttrs(profile.backgroundUrl, profile.backgroundColor, backgroundTone)}
-      style={lookStyle(profile.backgroundUrl, profile.backgroundColor)}
+      style={lookStyle(profile.backgroundUrl, profile.backgroundColor, profile.backgroundVideo)}
     >
+      {profile.backgroundUrl && profile.backgroundVideo && <LookVideo url={profile.backgroundUrl} fixed />}
       <div className="page profile-page">
         <ProfileCard profile={profile} onChanged={setProfile} onReload={load} />
         <Favorites profile={profile} onChanged={(showcase) => setProfile({ ...profile, showcase })} />
@@ -90,7 +93,7 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
   const [list, setList] = useState<"followers" | "following" | null>(null);
   const [requests, setRequests] = useState(false);
   const [lookOpen, setLookOpen] = useState<LookPart | null>(null);
-  const bannerTone = useTone(profile.bannerUrl, profile.bannerColor);
+  const bannerTone = useTone(profile.bannerUrl, profile.bannerColor, profile.bannerVideo);
   const fileInput = useRef<HTMLInputElement>(null);
   const avatarProfile: ProfileDTO = { displayName: profile.displayName, avatarUrl: profile.avatarUrl, hasOwnAvatar: false };
 
@@ -120,8 +123,9 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
       className="pp-card"
       aria-label={`Perfil de ${profile.displayName}`}
       {...lookAttrs(profile.bannerUrl, profile.bannerColor, bannerTone)}
-      style={lookStyle(profile.bannerUrl, profile.bannerColor)}
+      style={lookStyle(profile.bannerUrl, profile.bannerColor, profile.bannerVideo)}
     >
+      {profile.bannerUrl && profile.bannerVideo && <LookVideo url={profile.bannerUrl} />}
       {/* The banner covers the whole card; this top space shows it above the photo. */}
       <div className="pp-cover">
         {profile.isMe && (
@@ -288,7 +292,7 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
         <input
           ref={fileInput}
           type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm"
           className="visually-hidden"
           tabIndex={-1}
           aria-hidden="true"
@@ -327,12 +331,12 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
 /** The two parts of a profile's look: the banner (the whole card) and the background around the card. */
 type LookPart = "banner" | "background";
 
-/** An image (over its color, which shows while it loads), a color alone, or nothing: the app's own look. */
-function lookStyle(url: string | null, color: string | null): CSSProperties | undefined {
+/** An image (over its color, which shows while it loads), a color alone, or nothing: the app's own look. A video is drawn by its own element. */
+function lookStyle(url: string | null, color: string | null, video = false): CSSProperties | undefined {
   if (!url && !color) return undefined;
   return {
     backgroundColor: color ?? undefined,
-    backgroundImage: url ? `url("${url}")` : "none",
+    backgroundImage: url && !video ? `url("${url}")` : "none",
   };
 }
 
@@ -344,7 +348,7 @@ function lookAttrs(url: string | null, color: string | null, tone: Tone | null):
 
 const LOOK_UI: Record<
   LookPart,
-  { title: string; path: string; colors: string[]; colorLabel: string; maxSide: number; imageHint: string; resetHint: string }
+  { title: string; path: string; colors: string[]; colorLabel: string; maxSide: number; recommendedWidth: number; imageHint: string; resetHint: string }
 > = {
   banner: {
     title: "Cambiar banner",
@@ -352,8 +356,9 @@ const LOOK_UI: Record<
     colors: ["#1f2937", "#475569", "#2563eb", "#0d9488", "#16a34a", "#ca8a04", "#ea580c", "#dc2626", "#db2777", "#7c3aed"],
     colorLabel: "Color del banner",
     maxSide: 1600,
+    recommendedWidth: 1200,
     imageHint:
-      "Cubre toda la tarjeta del perfil, detrás de la foto y del texto. Mejor una imagen apaisada (por ejemplo 1600 × 900): se recorta para llenarla. Hasta 5 MB (los GIF se ven animados).",
+      "Cubre toda la tarjeta del perfil, detrás de la foto y del texto. Mejor una imagen apaisada (por ejemplo 1600 × 900): se recorta para llenarla. Hasta 5 MB. También podés poner un video MP4 o WebM (hasta 20 segundos, sin sonido, en bucle); los GIF se ven animados pero con poca calidad.",
     resetHint: "Predeterminado",
   },
   background: {
@@ -361,8 +366,10 @@ const LOOK_UI: Record<
     path: "/api/profile/background",
     colors: ["#0b0b0f", "#1f2937", "#1e3a8a", "#134e4a", "#14532d", "#713f12", "#7f1d1d", "#831843", "#4c1d95", "#e2e8f0"],
     colorLabel: "Color del fondo",
-    maxSide: 1920,
-    imageHint: "Llena el espacio alrededor del perfil y queda quieta al desplazarte. Mejor una imagen grande (por ejemplo 1920 × 1080). Hasta 5 MB (los GIF se ven animados).",
+    maxSide: 2560,
+    recommendedWidth: 1920,
+    imageHint:
+      "Llena el espacio alrededor del perfil y queda quieta al desplazarte. Para que no se vea borrosa tiene que medir 1920 × 1080 o más. Hasta 5 MB. También podés poner un video MP4 o WebM (hasta 20 segundos, sin sonido, en bucle): a igual peso se ve mucho mejor que un GIF.",
     resetHint: "Predeterminado (el del tema)",
   },
 };
@@ -370,8 +377,10 @@ const LOOK_UI: Record<
 /** A small picture of the profile: the background with the card (and its banner) on it. */
 function LookPreview({ profile }: { profile: PublicProfileDTO }) {
   return (
-    <div className="look-preview" style={lookStyle(profile.backgroundUrl, profile.backgroundColor)} aria-label="Vista previa del perfil" role="img">
-      <div className="look-preview__card" style={lookStyle(profile.bannerUrl, profile.bannerColor)}>
+    <div className="look-preview" style={lookStyle(profile.backgroundUrl, profile.backgroundColor, profile.backgroundVideo)} aria-label="Vista previa del perfil" role="img">
+      {profile.backgroundUrl && profile.backgroundVideo && <LookVideo url={profile.backgroundUrl} />}
+      <div className="look-preview__card" style={lookStyle(profile.bannerUrl, profile.bannerColor, profile.bannerVideo)}>
+        {profile.bannerUrl && profile.bannerVideo && <LookVideo url={profile.bannerUrl} />}
         <span className="look-preview__photo" />
         <span className="look-preview__line" />
         <span className="look-preview__line look-preview__line--short" />
@@ -391,8 +400,11 @@ function LookEditor({ part, profile, onClose, onChanged }: { part: LookPart | nu
   const shown: LookPart = part ?? "banner";
   const ui = LOOK_UI[shown];
   const url = shown === "banner" ? profile.bannerUrl : profile.backgroundUrl;
+  const isVideo = shown === "banner" ? profile.bannerVideo : profile.backgroundVideo;
   const color = shown === "banner" ? profile.bannerColor : profile.backgroundColor;
-  type Look = Partial<Pick<PublicProfileDTO, "bannerUrl" | "bannerColor" | "backgroundUrl" | "backgroundColor">>;
+  type Look = Partial<Pick<PublicProfileDTO, "bannerUrl" | "bannerColor" | "bannerVideo" | "backgroundUrl" | "backgroundColor" | "backgroundVideo">>;
+  // A picture smaller than what the place needs: it asks before using it (it would look blurry).
+  const [small, setSmall] = useState<{ file: File; width: number; height: number; video: boolean } | null>(null);
 
   const apply = async (what: string, call: () => Promise<Look>) => {
     setBusy(true);
@@ -403,6 +415,24 @@ function LookEditor({ part, profile, onClose, onChanged }: { part: LookPart | nu
     } finally {
       setBusy(false);
     }
+  };
+  const send = (file: File, video: boolean) =>
+    apply(video ? "cambiar el video" : "cambiar la imagen", async () => {
+      if (video) return api<Look>(ui.path, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
+      const blob = await prepareCover(file, ui.maxSide, { maxBytes: PROFILE_FILE_MAX_BYTES, what: shown === "banner" ? "La imagen del banner" : "La imagen del fondo" });
+      return api<Look>(ui.path, { method: "PUT", headers: { "Content-Type": blob.type || file.type }, body: blob });
+    });
+  const pick = async (file: File) => {
+    setSmall(null);
+    let info;
+    try {
+      info = await inspectLookFile(file);
+    } catch (e) {
+      toast.error(errorMessage(e));
+      return;
+    }
+    if (info.width < ui.recommendedWidth) setSmall({ file, ...info });
+    else await send(file, info.video);
   };
   const setColor = (c: string | null) => apply("cambiar el color", () => api<Look>(ui.path, { method: "PATCH", json: { color: c } }));
 
@@ -421,15 +451,30 @@ function LookEditor({ part, profile, onClose, onChanged }: { part: LookPart | nu
       <h3 className="pp-sub">Imagen</h3>
       <div className="banner-row">
         <button type="button" className="btn btn--small" disabled={busy} onClick={() => fileInput.current?.click()}>
-          {url ? "Cambiar imagen…" : "Subir imagen…"}
+          {url ? "Cambiar imagen o video…" : "Subir imagen o video…"}
         </button>
         {url && (
           <button type="button" className="btn btn--small" disabled={busy} onClick={() => void apply("quitar la imagen", () => api<Look>(ui.path, { method: "DELETE" }))}>
-            Quitar imagen
+            {isVideo ? "Quitar video" : "Quitar imagen"}
           </button>
         )}
         <small className="field__hint field__hint--left">{ui.imageHint}</small>
       </div>
+      {small && (
+        <div className="notice notice--warn" role="alert">
+          <p>
+            {small.video ? "Tu video" : "Tu imagen"} mide {small.width} × {small.height} píxeles. {shown === "background" ? "Para el fondo" : "Para el banner"} conviene que mida al menos {ui.recommendedWidth} de ancho: más chica, en una pantalla grande se ve borrosa o en bloques.
+          </p>
+          <div className="banner-row">
+            <button type="button" className="btn btn--small" disabled={busy} onClick={() => { const f = small; setSmall(null); void send(f.file, f.video); }}>
+              Usarla igual
+            </button>
+            <button type="button" className="btn btn--small" disabled={busy} onClick={() => { setSmall(null); fileInput.current?.click(); }}>
+              Elegir otra…
+            </button>
+          </div>
+        </div>
+      )}
       <h3 className="pp-sub">Color</h3>
       <div className="banner-row banner-swatches" role="radiogroup" aria-label={ui.colorLabel}>
         {ui.colors.map((c) => (
@@ -467,10 +512,7 @@ function LookEditor({ part, profile, onClose, onChanged }: { part: LookPart | nu
           const file = e.target.files?.[0];
           e.target.value = "";
           if (!file) return;
-          void apply("cambiar la imagen", async () => {
-            const blob = await prepareCover(file, ui.maxSide, { maxBytes: PROFILE_FILE_MAX_BYTES, what: shown === "banner" ? "La imagen del banner" : "La imagen del fondo" });
-            return api<Look>(ui.path, { method: "PUT", headers: { "Content-Type": blob.type || file.type }, body: blob });
-          });
+          void pick(file);
         }}
       />
     </Modal>

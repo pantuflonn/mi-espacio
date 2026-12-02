@@ -172,3 +172,34 @@ test("documents and covers of what is shown: the owner uploads them; whoever see
   const big = new Uint8Array(MAX_DOC_BYTES + 1);
   assert.equal((await call("PUT", `${ANA}/docs/AbCdEf123456-${sha(big)}.docx`, ana, big, "application/octet-stream")).status, 413);
 });
+
+test("the banner and the background can be a short video (mp4 or webm); the photo and the covers can't", async () => {
+  store.clear();
+  const ana = await token(ANA);
+  const mp4 = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0, 1, 2, 3]);
+  const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81, 9]);
+  const kMp4 = `${ANA}/perfil/background-${sha(mp4)}.mp4`;
+  const kWebm = `${ANA}/perfil/banner-${sha(webm)}.webm`;
+  assert.equal((await call("PUT", kMp4, ana, mp4, "video/mp4")).status, 201);
+  assert.equal((await call("PUT", kWebm, ana, webm, "video/webm")).status, 201);
+  // What claims to be a video but isn't one, or has another type than its name says.
+  const fake = new Uint8Array(40).fill(7);
+  assert.equal((await call("PUT", `${ANA}/perfil/banner-${sha(fake)}.mp4`, ana, fake, "video/mp4")).status, 415, "not an mp4");
+  assert.equal((await call("PUT", kMp4, ana, mp4, "video/webm")).status, 415, "type and name differ");
+  // The photo and the covers are images only.
+  assert.equal((await call("PUT", `${ANA}/perfil/avatar-${sha(mp4)}.mp4`, ana, mp4, "video/mp4")).status, 404, "no video as the photo");
+  assert.equal((await call("PUT", `${ANA}/portadas/d-Doc12345-${sha(mp4)}.mp4`, ana, mp4, "video/mp4")).status, 404, "no video as a cover");
+  // Over 5 MB, a video too.
+  const big = new Uint8Array(MAX_BYTES + 1);
+  big.set(mp4);
+  assert.equal((await call("PUT", `${ANA}/perfil/banner-${sha(big)}.mp4`, ana, big, "video/mp4")).status, 413);
+  // Whoever sees the profile reads it, with its type.
+  const bruno = await token(BRUNO);
+  tokens.set(bruno, BRUNO);
+  blockedFor.delete(`${BRUNO}>${ANA}`);
+  profiles.set(ANA, { avatar_key: null, banner_key: kWebm, background_key: kMp4 });
+  const res = await call("GET", kMp4, bruno);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "video/mp4");
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), mp4);
+});
