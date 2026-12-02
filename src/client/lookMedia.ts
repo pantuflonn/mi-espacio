@@ -10,6 +10,17 @@ export interface LookFileInfo {
 }
 
 /**
+ * Windows sometimes gives a video an empty or odd type (video/x-m4v, application/octet-stream): the
+ * extension is what tells MP4 and WebM apart, so the file gets the right type before it is checked.
+ */
+export function withVideoType(file: File): File {
+  if (isProfileVideo(file.type) || file.type.startsWith("image/")) return file;
+  const ext = file.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+  const type = ext === "mp4" || ext === "m4v" ? "video/mp4" : ext === "webm" ? "video/webm" : null;
+  return type ? new File([file], file.name, { type, lastModified: file.lastModified }) : file;
+}
+
+/**
  * Looks at a file chosen for the banner or the background before sending it: a video has to be MP4
  * or WebM, weigh up to 5 MB, last up to 20 seconds and be playable here. Throws a message otherwise.
  */

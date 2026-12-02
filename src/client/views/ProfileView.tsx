@@ -7,7 +7,7 @@ import type { ProfileDTO, PublicProfileDTO } from "@/shared/types";
 import { PROFILE_FILE_MAX_BYTES, PROFILE_VIDEO_MAX_SECONDS, isProfileVideo, megabytes } from "@/shared/limits";
 import { api, errorMessage } from "../api";
 import { prepareCover } from "../image";
-import { inspectLookFile } from "../lookMedia";
+import { inspectLookFile, withVideoType } from "../lookMedia";
 import { useTone, type Tone } from "../tone";
 import { Favorites } from "../components/Favorites";
 import { Menu } from "../components/Menu";
@@ -292,7 +292,7 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
         <input
           ref={fileInput}
           type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm,.mp4,.webm"
           className="visually-hidden"
           tabIndex={-1}
           aria-hidden="true"
@@ -422,7 +422,8 @@ function LookEditor({ part, profile, onClose, onChanged }: { part: LookPart | nu
       const blob = await prepareCover(file, ui.maxSide, { maxBytes: PROFILE_FILE_MAX_BYTES, what: shown === "banner" ? "La imagen del banner" : "La imagen del fondo" });
       return api<Look>(ui.path, { method: "PUT", headers: { "Content-Type": blob.type || file.type }, body: blob });
     });
-  const pick = async (file: File) => {
+  const pick = async (chosen: File) => {
+    const file = withVideoType(chosen);
     setSmall(null);
     let info;
     try {
