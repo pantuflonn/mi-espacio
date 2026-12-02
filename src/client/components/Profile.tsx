@@ -42,6 +42,8 @@ export function ProfileButton() {
   const fileInput = useRef<HTMLInputElement>(null);
   const local = session.storageMode === "local";
   const signedIn = session.login === "google";
+  // The desktop app opens directly with the PC's account: it is still the person's Google account.
+  const hasAccount = session.account;
 
   useEffect(() => {
     if (!open) return;
@@ -111,7 +113,7 @@ export function ProfileButton() {
                   <button type="button" className="profile__link" onClick={() => setEditing(true)}>Cambiar nombre</button>
                 </>
               )}
-              {signedIn && <span className="profile__meta">{session.user.email}</span>}
+              {hasAccount && <span className="profile__meta">{session.user.email}</span>}
             </div>
           </div>
           <dl className="profile__facts">
@@ -123,7 +125,7 @@ export function ProfileButton() {
             </div>
             <div>
               <dt>Cuenta</dt>
-              <dd>{signedIn ? "Google" : "sin inicio de sesión (solo esta PC)"}</dd>
+              <dd>{!hasAccount ? "sin inicio de sesión (solo esta PC)" : session.desktop ? "Google · se abre directo en esta PC" : "Google"}</dd>
             </div>
             <div>
               <dt>Firma en comentarios del editor</dt>

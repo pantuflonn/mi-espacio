@@ -62,8 +62,11 @@ export function SettingsView() {
   }, [loadSessions, toast]);
 
   const signedIn = session.login === "google";
+  // The desktop app opens directly with the PC's account: no sign-in, but it is the person's account.
+  const hasAccount = session.account;
   const local = session.storageMode === "local";
   const drive = connections?.find((c) => c.id === "google-drive");
+  const providers = account?.identities.length ? account.identities.map((i) => (i.provider === "google" ? "Google" : i.provider)).join(", ") : "Google";
 
   return (
     <div className="page settings">
@@ -81,7 +84,7 @@ export function SettingsView() {
             </div>
             <div>
               <dt>Correo electrónico</dt>
-              <dd>{account?.email ?? (signedIn ? session.user.email : "— (sin cuenta: la app se usa solo en esta PC)")}</dd>
+              <dd>{account?.email ?? (hasAccount ? session.user.email : "— (sin cuenta: la app se usa solo en esta PC)")}</dd>
             </div>
             <div>
               <dt>Foto</dt>
@@ -89,13 +92,7 @@ export function SettingsView() {
             </div>
             <div>
               <dt>Inicio de sesión</dt>
-              <dd>
-                {signedIn
-                  ? account?.identities.length
-                    ? account.identities.map((i) => (i.provider === "google" ? "Google" : i.provider)).join(", ")
-                    : "Google"
-                  : "ninguno (se abre directo en esta PC)"}
-              </dd>
+              <dd>{!hasAccount ? "ninguno (se abre directo en esta PC)" : signedIn ? providers : `${providers} · se abre directo en esta PC`}</dd>
             </div>
             <div>
               <dt>Cuenta creada</dt>
@@ -146,12 +143,16 @@ export function SettingsView() {
         </SettingsGroup>
       </SettingsPanel>
 
-      {signedIn && <PrivacySection />}
+      {hasAccount && <PrivacySection />}
 
       <SettingsPanel id="seguridad" title="Seguridad" intro={signedIn ? "Dónde tenés la sesión abierta." : "Quién puede abrir la app."}>
         <SettingsGroup title="Sesiones">
           {!signedIn ? (
-            <p className="settings__note">Sin inicio de sesión: la app se abre directamente en esta PC y solo acepta conexiones de esta misma computadora.</p>
+            <p className="settings__note">
+              {hasAccount
+                ? "La app se abre directamente con tu cuenta en esta PC, sin pedir que inicies sesión, y solo acepta conexiones de esta misma computadora."
+                : "Sin inicio de sesión: la app se abre directamente en esta PC y solo acepta conexiones de esta misma computadora."}
+            </p>
           ) : (
             <>
               {!sessions && <p>Cargando…</p>}

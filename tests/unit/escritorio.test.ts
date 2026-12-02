@@ -1,7 +1,7 @@
 /**
- * The desktop app: it opens directly (LOGIN=off) even on a PC that used Google sign-in before, keeps
- * its settings outside the program's folder, and sends connections that finish in the browser to a
- * "go back to the app" page.
+ * The desktop app: it opens directly (LOGIN=off) even on a PC that used Google sign-in before, with
+ * that person's account still shown as theirs; keeps its settings outside the program's folder, and
+ * sends connections that finish in the browser to a "go back to the app" page.
  */
 process.env.STORAGE_MODE = "local";
 process.env.ALLOW_LOCAL_MODE = "1";
@@ -29,6 +29,28 @@ test("accounts turned off: the PC's only account keeps its documents", async () 
   assert.deepEqual(listFolders(local, "manual").map((f) => f.name), ["Facultad"]);
 });
 
+test("desktop app: it opens directly, and the PC's only account still shows as the person's account", async () => {
+  process.env.MI_ESPACIO_ESCRITORIO = "1";
+  try {
+    const { localUser } = await import("../../src/server/session");
+    const { sessionDTO } = await import("../../src/server/server-user");
+    const s = sessionDTO(localUser());
+    assert.equal(s.login, "none", "no sign-in screen");
+    assert.equal(s.desktop, true);
+    assert.equal(s.account, true, "but it is Ana's account: email, profile, people");
+    assert.equal(s.user.email, "ana@example.com");
+    const { GET } = await import("../../src/app/api/account/route");
+    const req = { method: "GET", headers: new Headers(), nextUrl: new URL("http://localhost:47100/api/account") } as unknown as NextRequest;
+    const account = (await (await GET(req, undefined as never)).json()) as { email: string | null; login: string };
+    assert.equal(account.email, "ana@example.com", "Ajustes › Cuenta shows the email");
+    // Google's sign-in would finish in the browser and leave the session there, not in the app.
+    const { enableGoogleLogin } = await import("../../src/server/setup");
+    assert.throws(() => enableGoogleLogin(req, localUser()), /ya se abre con tu cuenta/);
+  } finally {
+    delete process.env.MI_ESPACIO_ESCRITORIO;
+  }
+});
+
 test("with more than one account on the PC, opening directly uses its own empty user", async () => {
   const { localUser, signInWithIdentity } = await import("../../src/server/session");
   const { listFolders } = await import("../../src/server/workspace");
@@ -38,6 +60,8 @@ test("with more than one account on the PC, opening directly uses its own empty 
   assert.equal(local.email, "local@localhost");
   assert.deepEqual(listFolders(local, "manual"), [], "nobody else's folders");
   assert.equal(localUser().id, local.id, "and it stays the same user");
+  const { sessionDTO } = await import("../../src/server/server-user");
+  assert.equal(sessionDTO(local).account, false, "«Usuario local» has no account of its own");
 });
 
 test("settings written from Conexiones go to MI_ESPACIO_ENV_FILE when the desktop app sets it", async () => {

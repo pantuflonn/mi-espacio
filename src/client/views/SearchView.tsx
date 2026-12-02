@@ -34,7 +34,7 @@ export function SearchView() {
     setLoading(true);
     try {
       // People with an account here (only when accounts are on: in local mode there is just you).
-      const who = session.login === "google" ? api<PersonDTO[]>(`/api/people?q=${encodeURIComponent(q)}`).catch(() => []) : Promise.resolve([]);
+      const who = session.account ? api<PersonDTO[]>(`/api/people?q=${encodeURIComponent(q)}`).catch(() => []) : Promise.resolve([]);
       setResult(await api<Result>(`/api/search?q=${encodeURIComponent(q)}${content ? "&content=1" : ""}`));
       setPeople((await who).filter((p) => !p.isMe));
       setError(null);
@@ -43,7 +43,7 @@ export function SearchView() {
     } finally {
       setLoading(false);
     }
-  }, [q, content, session.login]);
+  }, [q, content, session.account]);
   useEffect(() => {
     void run();
   }, [run]);

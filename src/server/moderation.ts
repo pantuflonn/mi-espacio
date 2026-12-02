@@ -1,6 +1,7 @@
 import { config, googleConfigured, loginMode } from "./config";
 import { randomId } from "./crypto";
 import { db, now } from "./db";
+import { isDesktop } from "./escritorio";
 import { HttpError, badRequest, notFound } from "./http";
 import { bioOf } from "./people";
 import { profileOf } from "./profile";
@@ -179,6 +180,8 @@ export function adminOverview(admin: User) {
   const openReports = (db().prepare("SELECT COUNT(*) AS n FROM reports WHERE status = 'open'").get() as { n: number }).n;
   return {
     login: loginMode(),
+    /** The desktop app opens directly with this PC's account: signing in doesn't apply there. */
+    desktop: isDesktop(),
     googleConfigured: googleConfigured(),
     storageMode: config.storageMode,
     signupOpen: signupOpen(),

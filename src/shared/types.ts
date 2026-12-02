@@ -233,6 +233,13 @@ export interface SessionDTO {
   sidebarAutoHide: boolean;
   /** google: people sign in with Google; none: local mode, the app opens for this PC's user. */
   login: "google" | "none";
+  /**
+   * The person has their own account (Google): email, profile, people. True whenever login is
+   * google, and in the desktop app, which opens directly with the PC's account.
+   */
+  account: boolean;
+  /** The desktop app: it opens directly with this PC's account, without a sign-in screen or sessions. */
+  desktop: boolean;
   /** The administrator: the only account that configures the app's services, sign-up and moderation. */
   isAdmin: boolean;
   username: string;

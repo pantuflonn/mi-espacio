@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { NextRequest } from "next/server";
 import { config, googleConfigured, loginMode } from "./config";
+import { isDesktop } from "./escritorio";
 import { HttpError, badRequest } from "./http";
 import { isAdmin, type User } from "./session";
 
@@ -91,6 +92,8 @@ export function saveCredentials(req: NextRequest, body: unknown, user: User | nu
  */
 export function enableGoogleLogin(req: NextRequest, user: User): { restarting: boolean } {
   if (loginMode() === "google") return { restarting: false };
+  // Google sign-in opens in the person's browser, so the session would stay there, not in the app.
+  if (isDesktop()) throw badRequest("La app de escritorio ya se abre con tu cuenta: no hace falta iniciar sesión.");
   const info = setupInfo(req, user);
   if (!info.allowed) throw new HttpError(403, "setup_not_here", info.reason ?? "No disponible");
   if (!googleConfigured()) throw badRequest("Primero configurá Google desde Conexiones (ID y secreto de cliente).");

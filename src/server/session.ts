@@ -135,6 +135,15 @@ export function localUser(): User {
   return upsertUser(LOCAL_EMAIL, "Usuario local", null);
 }
 
+/**
+ * A person's own account (made by signing in with Google), as opposed to the "Usuario local" of
+ * local mode without accounts. The desktop app opens directly with the PC's account: it is still
+ * that person's account, with their email, profile and people.
+ */
+export function isRealAccount(user: Pick<User, "email">): boolean {
+  return user.email.toLowerCase() !== LOCAL_EMAIL;
+}
+
 /** A plain object (database rows have no prototype, and pages can't receive those). */
 export function plainUser(r: User): User {
   return { id: r.id, email: r.email, name: r.name, picture: r.picture ?? null };

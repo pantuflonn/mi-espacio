@@ -65,7 +65,7 @@ function TopBar() {
   const { session } = useWorkspace();
   const [q, setQ] = useState(pathname === "/buscar" ? (params.get("q") ?? "") : "");
   // With accounts on, people show up as you type (by name or @username).
-  const withPeople = session.login === "google";
+  const withPeople = session.account;
   const [people, setPeople] = useState<PersonDTO[]>([]);
   const [suggest, setSuggest] = useState(false);
   const form = useRef<HTMLFormElement>(null);

@@ -2,7 +2,8 @@ import { cookies } from "next/headers";
 import { config, configProblems, googleConfigured, loginMode } from "./config";
 import { grantInfo } from "./google/oauth";
 import { resumePending, saveAllOn } from "./mirror";
-import { SESSION_COOKIE, isAdmin, localUser, userForSession, type User } from "./session";
+import { isDesktop } from "./escritorio";
+import { SESSION_COOKIE, isAdmin, isRealAccount, localUser, userForSession, type User } from "./session";
 import { usernameOf } from "./social";
 import { storageWhere } from "./storage-choice";
 import type { SessionDTO } from "@/shared/types";
@@ -32,6 +33,8 @@ export function sessionDTO(user: User): SessionDTO {
     theme: themeOf(user),
     sidebarAutoHide: sidebarAutoHideOf(user),
     login: loginMode(),
+    account: loginMode() === "google" || isRealAccount(user),
+    desktop: isDesktop(),
     isAdmin: isAdmin(user),
     username: usernameOf(user),
     googleConfigured: googleConfigured(),

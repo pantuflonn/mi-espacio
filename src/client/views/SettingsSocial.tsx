@@ -68,6 +68,7 @@ export function PrivacySection() {
 
 interface Overview {
   login: "google" | "none";
+  desktop: boolean;
   googleConfigured: boolean;
   storageMode: "drive" | "local";
   signupOpen: boolean;
@@ -147,7 +148,8 @@ export function AdminSection() {
     <SettingsPanel id="administracion" title="Administración" intro={`Solo tu cuenta ve esta sección: sos quien administra ${APP_NAME}.`}>
       {!info && <p>Cargando…</p>}
 
-      {info && info.login === "none" && (
+      {/* The desktop app already opens with the PC's account (and Google's sign-in would stay in the browser). */}
+      {info && info.login === "none" && !info.desktop && (
         <SettingsGroup title="Inicio de sesión">
           <p className="settings__note">
             Ahora la app se abre sin cuenta, solo en esta PC. Con el inicio de sesión con Google activado, cada persona entra con su cuenta y tiene sus
