@@ -352,3 +352,11 @@ main p:not([class]), main dd, .pasos, .requisitos { max-width: 64ch; }
   .u-perfil { width: 520px; }
   .u-fav__grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Privacidad (privacidad.html): a page of text, same type and colors. */
+.barra__derecha { margin-left: auto; }
+.legal { max-width: 760px; padding-block: clamp(40px, 6vw, 88px) 24px; }
+.legal h2 { margin: 1.8em 0 .4em; font: 600 clamp(22px, 2vw, 28px)/1.2 var(--serif); letter-spacing: -.01em; }
+.legal p { margin: 0 0 1em; }
+.legal__fecha { color: var(--tinta-2); font-size: 15px; }
+.legal code { font-size: .9em; padding: 1px 5px; border-radius: 4px; background: var(--campo); }
