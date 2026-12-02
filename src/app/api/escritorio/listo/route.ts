@@ -11,20 +11,26 @@ const SERVICES: Record<string, string> = {
   steam: "Steam",
 };
 
+/** Lo social is not a connection: it has its own words and lives in Ajustes › Cuenta. */
+const SOCIAL = "social";
+
 const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
 
 /**
  * Desktop app: the page the person's browser shows when connecting a service finishes there
- * (src/server/escritorio.ts). The app's window refreshes Conexiones when it gets the focus back.
+ * (src/server/escritorio.ts). The app's window refreshes Conexiones (and Ajustes, for the social
+ * side) when it gets the focus back.
  */
 export function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams;
+  const social = params.get("servicio") === SOCIAL;
   const service = SERVICES[params.get("servicio") ?? ""] ?? "El servicio";
   const error = params.get("error");
-  const title = error ? "No se pudo conectar" : `${service} quedó conectado`;
+  const where = social ? "Ajustes › Cuenta" : "Conexiones";
+  const title = error ? (social ? "No se pudo entrar a lo social" : "No se pudo conectar") : social ? `Entraste a lo social de ${APP_NAME}` : `${service} quedó conectado`;
   const text = error
-    ? `${escape(error)} Volvé a ${escape(APP_NAME)} y probá de nuevo desde Conexiones.`
-    : `Ya podés volver a ${escape(APP_NAME)}: lo vas a ver en Conexiones. Esta pestaña se puede cerrar.`;
+    ? `${escape(error)} Volvé a ${escape(APP_NAME)} y probá de nuevo desde ${where}.`
+    : `Ya podés volver a ${escape(APP_NAME)}: lo vas a ver en ${where}. Esta pestaña se puede cerrar.`;
   const html = `<!doctype html>
 <html lang="es">
 <head>

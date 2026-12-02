@@ -11,6 +11,7 @@ import { useToast } from "../components/Toasts";
 import { useWorkspace } from "../components/Workspace";
 import { SettingsGroup, SettingsPanel } from "./SettingsPanel";
 import { AdminSection, PrivacySection } from "./SettingsSocial";
+import { SocialAccountGroup } from "./SocialAccount";
 
 interface AccountInfo {
   id: string;
@@ -106,6 +107,7 @@ export function SettingsView() {
             )}
           </dl>
         </SettingsGroup>
+        <SocialAccountGroup />
       </SettingsPanel>
 
       <SettingsPanel id="apariencia" title="Apariencia" intro="Cómo se ve la app. Los cambios se aplican al instante.">

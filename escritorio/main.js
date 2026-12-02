@@ -168,6 +168,8 @@ function arrancarServidor(ajustes) {
     MI_ESPACIO_SUPERVISED: "1",
     MI_ESPACIO_ENV_FILE: AJUSTES,
     MI_ESPACIO_ESCRITORIO: "1",
+    // Lo social compara la versión con la mínima que pide la nube.
+    MI_ESPACIO_VERSION: app.getVersion(),
   };
   delete env.ELECTRON_RUN_AS_NODE;
   servidor = utilityProcess.fork(archivo, [], { cwd: path.dirname(archivo), env, stdio: "pipe", serviceName: `${NOMBRE} (servidor)` });
@@ -263,8 +265,12 @@ function crearVentana() {
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#1b1b1d" : "#ffffff",
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
   });
-  if (estado.maximizada !== false) ventana.maximize();
-  ventana.once("ready-to-show", () => ventana.show());
+  // Se maximiza ya visible: maximizada mientras estaba oculta, Electron en Windows después dice que
+  // no lo está (isMaximized) y al cerrar se guardaba como no maximizada.
+  ventana.once("ready-to-show", () => {
+    ventana.show();
+    if (estado.maximizada !== false) ventana.maximize();
+  });
   cargarEspera();
 
   ventana.on("close", () => {

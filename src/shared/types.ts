@@ -250,6 +250,22 @@ export interface SessionDTO {
   profileSetup: boolean;
 }
 
+/** The social side in the cloud (desktop app): whether the person entered, and with which account. */
+export interface SocialStatusDTO {
+  /** Available here (the desktop app). */
+  enabled: boolean;
+  connected: boolean;
+  /** The Google account they entered with. */
+  email: string | null;
+  /** Their @username in the cloud (may differ from the one on this PC if someone had it). */
+  username: string | null;
+  avatarUrl: string | null;
+  /** The session expired or was withdrawn: they have to enter again. */
+  error: string | null;
+  /** This app is older than what the cloud asks for: update it to use the social side. */
+  update: { required: boolean; minVersion: string | null; version: string | null };
+}
+
 export interface RevisionDTO {
   id: string;
   modifiedTime: number;
