@@ -4,6 +4,8 @@ import { pkcePair, randomId } from "../crypto";
 import { db, now } from "../db";
 import { consumeState, safeReturnTo } from "../google/oauth";
 import { HttpError } from "../http";
+import { removePin } from "../pin";
+import { PIN_RESET_RETURN } from "../pin-reset";
 import { isRealAccount, plainUser, setActiveUser, upsertUser, type User } from "../session";
 import { isDesktop } from "../escritorio";
 import { giveOwnStore } from "../storage";
@@ -105,6 +107,8 @@ export async function finishSocialLogin(user: User, params: URLSearchParams): Pr
     deleteConnection(target.id, CLOUD_PROVIDER);
     throw e;
   }
+  // «¿Olvidaste tu PIN?» on the lock screen: entering with this same account's Google account removes it.
+  if (pending.returnTo === PIN_RESET_RETURN && target.id === pending.userId) removePin(target.id);
   if (isDesktop()) setActiveUser(target.id);
   db().prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('desktop.last_signin', ?)").run(String(Date.now()));
   return pending.returnTo;

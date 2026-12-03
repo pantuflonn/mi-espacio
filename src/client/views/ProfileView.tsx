@@ -292,7 +292,7 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
         <input
           ref={fileInput}
           type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm,.mp4,.webm"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
           className="visually-hidden"
           tabIndex={-1}
           aria-hidden="true"
@@ -505,7 +505,7 @@ function LookEditor({ part, profile, onClose, onChanged }: { part: LookPart | nu
       <input
         ref={fileInput}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+        accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm,.mp4,.webm"
         className="visually-hidden"
         tabIndex={-1}
         aria-hidden="true"

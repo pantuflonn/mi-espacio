@@ -40,6 +40,10 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     if (res.status === 401 && data.error === "signin_required" && typeof window !== "undefined" && window.location.pathname !== "/entrar") {
       window.location.href = "/entrar";
     }
+    // Ajustes › Seguridad › PIN: the app was opened and the PIN wasn't typed yet.
+    if (res.status === 423 && data.error === "pin_locked" && typeof window !== "undefined" && window.location.pathname !== "/bloqueo") {
+      window.location.href = "/bloqueo";
+    }
     throw new ApiError(res.status, String(data.error ?? "error"), String(data.message ?? `Error ${res.status}`), data);
   }
   if (res.status === 204) return undefined as T;

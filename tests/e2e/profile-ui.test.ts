@@ -127,10 +127,15 @@ test("profile: photo, name, bio and linked accounts only; the account is in Ajus
   await page.locator(".pp-bio", { hasText: "cartas" }).waitFor();
   await shot(page, "perfil-propio");
   // Account, preferences, security and services live in Ajustes.
+  // (0.3.5: Ajustes is a window over the page, one section at a time.)
   await page.goto(`${BASE}/ajustes`);
-  for (const h of ["Cuenta", "Apariencia", "Documentos", "Privacidad", "Seguridad", "Servicios conectados"]) await page.getByRole("heading", { name: h, exact: true }).waitFor();
-  assert.match(await page.locator(".facts").innerText(), /ana@example\.com[\s\S]*Google/);
-  await page.locator(".list li", { hasText: "esta sesión" }).waitFor();
+  const ajustes = page.getByTestId("ajustes");
+  await ajustes.waitFor();
+  const sections = await ajustes.locator(".set-nav button").allInnerTexts();
+  for (const h of ["Cuenta", "Privacidad", "Seguridad", "Apariencia", "Documentos", "Conexiones"]) assert.ok(sections.includes(h), `${h} in Ajustes (${sections.join(", ")})`);
+  assert.match(await ajustes.locator(".facts").innerText(), /ana@example\.com[\s\S]*Google/);
+  await ajustes.getByRole("button", { name: "Seguridad" }).click();
+  await ajustes.locator(".list li", { hasText: "esta sesión" }).waitFor();
   await shot(page, "ajustes");
   await page.context().close();
 });

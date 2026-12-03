@@ -4,65 +4,197 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { SettingsLink } from "../settingsNav";
 import { APP_NAME } from "@/shared/brand";
-import type { PersonDTO, ReportDTO, SuspendedDTO } from "@/shared/types";
+import type { FollowRequestDTO, PersonDTO, ReportDTO, SuspendedDTO } from "@/shared/types";
 import { api, errorMessage, formatDate } from "../api";
+import { ConfirmModal } from "../components/Modal";
 import { PeopleList, REPORT_REASONS } from "../components/People";
 import { useToast } from "../components/Toasts";
 import { useWorkspace } from "../components/Workspace";
 import { SettingsGroup, SettingsPanel } from "./SettingsPanel";
 
-/** Ajustes › Privacidad: whether the profile is public, and the accounts you blocked. */
+/**
+ * Ajustes › Privacidad: whether the profile is public or private (and the requests to follow it),
+ * and blocking: find someone to block, and the accounts you blocked.
+ */
 export function PrivacySection() {
   const toast = useToast();
   const [priv, setPriv] = useState<boolean | null>(null);
+  const [savingPriv, setSavingPriv] = useState(false);
   const [blocked, setBlocked] = useState<PersonDTO[] | null>(null);
+  const [requests, setRequests] = useState<FollowRequestDTO[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<PersonDTO[] | null>(null);
+  const [toBlock, setToBlock] = useState<PersonDTO | null>(null);
+
   const load = useCallback(async () => {
     const [p, b] = await Promise.all([api<{ private: boolean }>("/api/profile"), api<PersonDTO[]>("/api/blocks")]);
     setPriv(p.private);
     setBlocked(b);
+    setRequests(p.private ? await api<FollowRequestDTO[]>("/api/follow-requests").catch(() => []) : []);
   }, []);
   useEffect(() => {
     load().catch((e) => toast.error(errorMessage(e)));
   }, [load, toast]);
 
+  // Who to block: people by name or @username (as the top bar's search), without you.
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setFound(null);
+      return;
+    }
+    const t = window.setTimeout(() => {
+      api<PersonDTO[]>(`/api/people?q=${encodeURIComponent(q)}`)
+        .then((list) => setFound(list.filter((p) => !p.isMe)))
+        .catch((e) => toast.error(errorMessage(e)));
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [query, toast]);
+
+  const setPrivate = async (value: boolean) => {
+    setSavingPriv(true);
+    setPriv(value);
+    try {
+      const p = await api<{ private: boolean }>("/api/profile", { method: "PATCH", json: { private: value } });
+      setPriv(p.private);
+      setRequests(p.private ? await api<FollowRequestDTO[]>("/api/follow-requests").catch(() => []) : []);
+      toast.info(p.private ? "Tu perfil ahora es privado" : "Tu perfil ahora es público");
+    } catch (e) {
+      setPriv(!value);
+      toast.error(errorMessage(e));
+    } finally {
+      setSavingPriv(false);
+    }
+  };
+
+  const answer = async (p: PersonDTO, accept: boolean) => {
+    try {
+      setRequests(await api<FollowRequestDTO[]>(`/api/follow-requests/${p.id}`, { method: accept ? "POST" : "DELETE" }));
+      toast.info(accept ? `${p.displayName} ahora te sigue` : "Solicitud rechazada");
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  const blockedIds = new Set((blocked ?? []).map((b) => b.id));
   return (
     <SettingsPanel id="privacidad" title="Privacidad" intro="Quién ve tu perfil y a quién bloqueaste.">
       <SettingsGroup title="Perfil">
-      <p className="settings__note">
-        {priv === null
-          ? "…"
-          : priv
-            ? "Tu perfil es privado: los demás ven tu nombre y tu foto, y para ver el resto te mandan una solicitud."
-            : "Tu perfil es público: cualquiera con cuenta ve tu perfil, tus favoritos y las carpetas que muestres."}{" "}
-        Se cambia desde <Link href="/perfil">Perfil › Editar perfil</Link>. Tus demás carpetas y documentos son siempre privados.
-      </p>
+        <div className="set-row">
+          <div className="set-row__text">
+            <span className="set-row__label" id="perfil-privado">Perfil privado</span>
+            <small>
+              {priv
+                ? "Los demás ven tu nombre y tu foto; para ver tus favoritos, tus carpetas y a quién seguís te mandan una solicitud."
+                : "Cualquiera con cuenta ve tu perfil, tus favoritos y las carpetas que muestres."}
+            </small>
+          </div>
+          <label className="toggle">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-labelledby="perfil-privado"
+              checked={!!priv}
+              disabled={priv === null || savingPriv}
+              onChange={(e) => void setPrivate(e.target.checked)}
+            />
+            <span className="toggle__track" aria-hidden="true" />
+          </label>
+        </div>
+        <p className="settings__note">
+          Tus demás carpetas y documentos son siempre privados: solo se ve lo que elegís mostrar en tu <Link href="/perfil">Perfil</Link>.
+        </p>
       </SettingsGroup>
-      <SettingsGroup title="Cuentas bloqueadas">
-      {!blocked && <p>Cargando…</p>}
-      {blocked && blocked.length === 0 && <p className="settings__note">No bloqueaste a nadie.</p>}
-      {blocked && blocked.length > 0 && (
-        <PeopleList
-          people={blocked}
-          actions={(p) => (
-            <button
-              type="button"
-              className="btn btn--small"
-              onClick={async () => {
-                try {
-                  await api(`/api/people/${p.id}/block`, { method: "DELETE" });
-                  setBlocked((list) => list?.filter((x) => x.id !== p.id) ?? null);
-                  toast.info(`Desbloqueaste a ${p.displayName}`);
-                } catch (e) {
-                  toast.error(errorMessage(e));
-                }
-              }}
-            >
-              Desbloquear
-            </button>
+
+      {priv && (
+        <SettingsGroup title={`Solicitudes para seguirte${requests && requests.length > 0 ? ` (${requests.length})` : ""}`}>
+          {!requests && <p>Cargando…</p>}
+          {requests && requests.length === 0 && <p className="settings__note">No hay solicitudes pendientes.</p>}
+          {requests && requests.length > 0 && (
+            <PeopleList
+              people={requests}
+              actions={(p) => (
+                <>
+                  <button type="button" className="btn btn--small btn--primary" onClick={() => void answer(p, true)}>
+                    Aceptar
+                  </button>
+                  <button type="button" className="btn btn--small" onClick={() => void answer(p, false)}>
+                    Rechazar
+                  </button>
+                </>
+              )}
+            />
           )}
-        />
+        </SettingsGroup>
       )}
+
+      <SettingsGroup title="Bloquear a alguien">
+        <label className="field">
+          <span className="visually-hidden">Buscar a quién bloquear</span>
+          <input type="search" placeholder="Buscá por nombre o @usuario" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        {found && found.length === 0 && <p className="settings__note">Nadie con «{query.trim()}».</p>}
+        {found && found.length > 0 && (
+          <PeopleList
+            people={found.slice(0, 8)}
+            actions={(p) =>
+              blockedIds.has(p.id) ? (
+                <small>bloqueada</small>
+              ) : (
+                <button type="button" className="btn btn--small btn--danger" onClick={() => setToBlock(p)}>
+                  Bloquear
+                </button>
+              )
+            }
+          />
+        )}
+        <p className="settings__note">También podés bloquear desde el perfil de cada persona (menú ⋯).</p>
       </SettingsGroup>
+
+      <SettingsGroup title={`Cuentas bloqueadas${blocked && blocked.length > 0 ? ` (${blocked.length})` : ""}`}>
+        {!blocked && <p>Cargando…</p>}
+        {blocked && blocked.length === 0 && <p className="settings__note">No bloqueaste a nadie.</p>}
+        {blocked && blocked.length > 0 && (
+          <PeopleList
+            people={blocked}
+            actions={(p) => (
+              <button
+                type="button"
+                className="btn btn--small"
+                onClick={async () => {
+                  try {
+                    await api(`/api/people/${p.id}/block`, { method: "DELETE" });
+                    setBlocked((list) => list?.filter((x) => x.id !== p.id) ?? null);
+                    toast.info(`Desbloqueaste a ${p.displayName}`);
+                  } catch (e) {
+                    toast.error(errorMessage(e));
+                  }
+                }}
+              >
+                Desbloquear
+              </button>
+            )}
+          />
+        )}
+      </SettingsGroup>
+
+      <ConfirmModal
+        open={toBlock !== null}
+        title={`¿Bloquear a ${toBlock?.displayName ?? ""}?`}
+        confirmText="Bloquear"
+        danger
+        onClose={() => setToBlock(null)}
+        onConfirm={async () => {
+          if (!toBlock) return;
+          await api(`/api/people/${toBlock.id}/block`, { method: "POST" });
+          toast.info(`Bloqueaste a ${toBlock.displayName}`);
+          setBlocked(await api<PersonDTO[]>("/api/blocks"));
+          setQuery("");
+        }}
+      >
+        No va a poder ver tu perfil, tus favoritos ni tus carpetas, ni comentar tus documentos, y dejan de seguirse entre ustedes. No se le avisa. Podés
+        desbloquearla cuando quieras.
+      </ConfirmModal>
     </SettingsPanel>
   );
 }

@@ -258,6 +258,18 @@ dialog.modal::backdrop { background: rgba(0,0,0,.35); }
 .entrance__wait, .entrance__note { font-size: 13px; margin-bottom: 0; }
 .entrance__wait { color: var(--fg) !important; }
 .entrance__back { margin: 14px 0 0; font-size: 13px; }
+/* Ajustes › Seguridad › PIN: the lock screen and the PIN boxes. */
+.pin-lock { text-align: center; width: min(360px, 100%); }
+.pin-lock__who { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 18px; font-size: 17px; }
+.pin-lock__form { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.pin-lock__form .btn { justify-content: center; }
+.pin-lock__forgot { margin-top: 14px; text-align: left; }
+.pin-lock__forgot p { font-size: 13px; }
+.pin-field input { font-size: 20px; letter-spacing: .35em; text-align: center; font-variant-numeric: tabular-nums; }
+.pin-dialog__note { margin: 0 0 10px; }
+.pin-dialog__list { margin: 0 0 10px; padding-left: 20px; color: var(--fg-muted); }
+.set-row--danger { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.set-row .btn { flex-shrink: 0; }
 .accounts { list-style: none; margin: 4px 0 12px; padding: 0; display: grid; gap: 6px; }
 .accounts__item { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .accounts__item:hover:not(:disabled) { border-color: var(--brand); }

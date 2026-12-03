@@ -237,6 +237,10 @@ export interface SessionDTO {
   sidebarAutoHide: boolean;
   /** On the profile pages the top bar is transparent and the profile's background covers it too. */
   profileTopbarClear: boolean;
+  /** Ajustes › Seguridad › PIN: asked when the app opens and before the important changes. */
+  pinEnabled: boolean;
+  /** Whether the PIN can be turned on here (it needs the Google account to get back in if forgotten). */
+  pinAvailable: boolean;
   /** google: people sign in with Google; none: local mode, the app opens for this PC's user. */
   login: "google" | "none";
   /**

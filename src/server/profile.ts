@@ -57,8 +57,9 @@ export function setDisplayName(user: User, raw: unknown): ProfileDTO {
 }
 
 export function themeOf(user: User): ThemePref {
+  // Until the person chooses, the app follows Windows (most people use it dark).
   const t = getPreference(user, "ui.theme");
-  return t === "dark" || t === "system" ? t : "light";
+  return t === "dark" || t === "light" ? t : "system";
 }
 
 export function setTheme(user: User, raw: unknown): ThemePref {

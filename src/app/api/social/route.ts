@@ -2,7 +2,8 @@ import type { NextRequest } from "next/server";
 import { syncCloudProfile } from "@/server/cloud/people";
 import { cloudPing } from "@/server/cloud/ping";
 import { socialLogout, socialStatus } from "@/server/cloud/session";
-import { json, requireUser, route } from "@/server/http";
+import { json, readJson, requireUser, route } from "@/server/http";
+import { requirePinFor } from "@/server/pin-guard";
 
 export const runtime = "nodejs";
 
@@ -16,9 +17,11 @@ export const GET = route(async (req: NextRequest) => {
   return json(socialStatus(user));
 });
 
-/** Closes the session on this PC (the documents and the profile here stay as they are). */
+/** `{ pin? }`: closes the session on this PC (the documents and the profile here stay as they are). */
 export const DELETE = route(async (req: NextRequest) => {
   const user = requireUser(req);
+  const body: { pin?: unknown } = (await readJson<{ pin?: unknown } | null>(req).catch(() => null)) ?? {};
+  requirePinFor(user.id, body.pin);
   await socialLogout(user);
   return json(socialStatus(user));
 });

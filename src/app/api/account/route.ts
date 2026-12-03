@@ -1,7 +1,9 @@
 import type { NextRequest } from "next/server";
+import { deleteCloudAccount } from "@/server/cloud/delete-account";
 import { loginMode } from "@/server/config";
 import { db } from "@/server/db";
-import { json, requireUser, route } from "@/server/http";
+import { badRequest, json, readJson, requireUser, route } from "@/server/http";
+import { requirePinFor } from "@/server/pin-guard";
 import { identitiesOf, isRealAccount } from "@/server/session";
 
 export const runtime = "nodejs";
@@ -19,4 +21,17 @@ export const GET = route(async (req: NextRequest) => {
     login: loginMode(),
     identities: identitiesOf(user.id),
   });
+});
+
+/**
+ * `{ confirm: "ELIMINAR", pin? }`: Ajustes › Cuenta › «Eliminar cuenta». Deletes the account on the
+ * internet (profile, followers, what it showed, comments); the documents of this PC stay.
+ */
+export const DELETE = route(async (req: NextRequest) => {
+  const user = requireUser(req);
+  const body: { confirm?: unknown; pin?: unknown } = (await readJson<{ confirm?: unknown; pin?: unknown } | null>(req)) ?? {};
+  if (body.confirm !== "ELIMINAR") throw badRequest("Escribí ELIMINAR para confirmar");
+  requirePinFor(user.id, body.pin);
+  await deleteCloudAccount(user);
+  return json({ deleted: true });
 });

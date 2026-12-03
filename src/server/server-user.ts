@@ -12,6 +12,8 @@ import { cloudEnabled, cloudLoginRequired } from "./cloud/config";
 import { CLOUD_PROVIDER } from "./cloud/gate";
 import { getConnection } from "./connections/store";
 import { pcFolderPath } from "./pc-folder";
+import { pinEnabled } from "./pin";
+import { pinAvailable } from "./pin-reset";
 
 /** The signed-in user for a server component (pages and layouts), or null. */
 export async function serverUser(): Promise<User | null> {
@@ -39,6 +41,8 @@ export function sessionDTO(user: User): SessionDTO {
     theme: themeOf(user),
     sidebarAutoHide: sidebarAutoHideOf(user),
     profileTopbarClear: profileTopbarClearOf(user),
+    pinEnabled: pinEnabled(user.id),
+    pinAvailable: pinAvailable(),
     login: loginMode(),
     account: loginMode() === "google" || isRealAccount(user),
     desktop: isDesktop(),

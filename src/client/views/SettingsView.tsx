@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { APP_NAME } from "@/shared/brand";
 import type { SessionDTO } from "@/shared/types";
 import { api, errorMessage, formatDate } from "../api";
+import { ConfirmModal, Modal } from "../components/Modal";
+import { PinInput, usePinConfirm } from "../components/PinDialog";
 import { ThemeChoice } from "../components/ThemeChoice";
 import { TopbarChoice } from "../components/TopbarChoice";
 import { useToast } from "../components/Toasts";
@@ -90,9 +92,9 @@ interface SectionDef {
 }
 
 const SECTIONS: SectionDef[] = [
-  { id: "cuenta", label: "Cuenta", words: "perfil nombre correo email foto google inicio de sesion cambiar cuenta creada", group: 1, show: () => true },
+  { id: "cuenta", label: "Cuenta", words: "perfil nombre correo email foto google inicio de sesion cambiar de cuenta creada eliminar borrar cuenta", group: 1, show: () => true },
   { id: "privacidad", label: "Privacidad", words: "perfil publico privado bloqueos bloqueados seguidores solicitudes quien ve", group: 1, show: (s) => s.account },
-  { id: "seguridad", label: "Seguridad", words: "sesiones cerrar sesion dispositivos", group: 1, show: () => true },
+  { id: "seguridad", label: "Seguridad", words: "pin bloqueo clave codigo contraseña sesiones cerrar sesion dispositivos", group: 1, show: () => true },
   { id: "apariencia", label: "Apariencia", words: "tema claro oscuro sistema barra superior transparente perfil fondo", group: 2, show: () => true },
   { id: "documentos", label: "Documentos", words: "guardar donde se guardan drive carpeta pc explorador firma editor", group: 2, show: () => true },
   { id: "conexiones", label: "Conexiones", words: "servicios google drive gmail discord steam microsoft permisos conectar desconectar revocar", group: 3, show: () => true },
@@ -275,7 +277,102 @@ function AccountSection() {
         </dl>
       </SettingsGroup>
       <SocialAccountGroup />
+      {session.desktop && session.cloud.required && session.cloud.connected && (
+        <SettingsGroup title="Cambiar de cuenta">
+          <div className="set-row">
+            <div className="set-row__text">
+              <span className="set-row__label">Usar otra cuenta de Google</span>
+              <small>Cada cuenta tiene sus documentos y su perfil. La sesión de esta queda guardada y podés volver cuando quieras.</small>
+            </div>
+            <a href="/entrar?cambiar=1" className="btn btn--small">
+              Cambiar de cuenta
+            </a>
+          </div>
+        </SettingsGroup>
+      )}
+      {session.cloud.connected && <DeleteAccountGroup />}
     </SettingsPanel>
+  );
+}
+
+/**
+ * «Eliminar cuenta»: the account on the internet goes (profile, followers, what it shows, comments);
+ * this PC's documents stay. Asked twice: the window, then typing ELIMINAR (and the PIN, if any).
+ */
+function DeleteAccountGroup() {
+  const { session } = useWorkspace();
+  const toast = useToast();
+  const [step, setStep] = useState<0 | 1 | 2>(0);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [pin, setPin] = useState("");
+  const remove = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api("/api/account", { method: "DELETE", json: { confirm: "ELIMINAR", pin: session.pinEnabled ? pin : undefined } });
+      toast.info("Tu cuenta se eliminó");
+      window.location.href = session.cloud.required ? "/entrar" : "/";
+    } catch (e) {
+      setProblem(errorMessage(e));
+      setPin("");
+      setBusy(false);
+    }
+  };
+  return (
+    <SettingsGroup title="Eliminar cuenta">
+      <div className="set-row set-row--danger">
+        <div className="set-row__text">
+          <span className="set-row__label">Eliminar tu cuenta de {APP_NAME}</span>
+          <small>Se borra tu perfil en internet. Tus documentos quedan en esta PC.</small>
+        </div>
+        <button type="button" className="btn btn--small btn--danger" onClick={() => setStep(1)}>
+          Eliminar cuenta…
+        </button>
+      </div>
+      <ConfirmModal open={step === 1} title="¿Eliminar tu cuenta?" confirmText="Sí, seguir" danger onClose={() => setStep((s) => (s === 1 ? 0 : s))} onConfirm={() => { setTyped(""); setPin(""); setProblem(null); setStep(2); }}>
+        <p style={{ marginTop: 0 }}>Se borra para siempre, de internet:</p>
+        <ul className="pin-dialog__list">
+          <li>tu perfil (@{session.username}, foto, banner, fondo y bio),</li>
+          <li>tus seguidores, a quién seguís, solicitudes y bloqueos,</li>
+          <li>lo que mostrás en tu perfil (Favoritos y carpetas) y tus comentarios.</li>
+        </ul>
+        <p>
+          <strong>Tus documentos no se tocan:</strong> siguen en esta PC, en Documentos › {APP_NAME} documentos y en la app. Si después volvés a entrar con la
+          misma cuenta de Google, empezás con un perfil nuevo, vacío.
+        </p>
+      </ConfirmModal>
+      <Modal open={step === 2} title="Confirmá que querés eliminarla" onClose={() => !busy && setStep(0)}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (typed.trim().toUpperCase() === "ELIMINAR") void remove();
+          }}
+        >
+          <label className="field">
+            <span>
+              Escribí <strong>ELIMINAR</strong> para confirmar
+            </span>
+            <input type="text" value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus autoComplete="off" />
+          </label>
+          {session.pinEnabled && <PinInput id="pin-eliminar" label="Tu PIN" value={pin} onChange={setPin} />}
+          {problem && (
+            <div className="notice notice--error" role="alert">
+              {problem}
+            </div>
+          )}
+          <div className="modal__foot" style={{ padding: 0, border: 0 }}>
+            <button type="button" className="btn" onClick={() => setStep(0)} disabled={busy}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn--danger" disabled={busy || typed.trim().toUpperCase() !== "ELIMINAR" || (session.pinEnabled && pin.length < 4)}>
+              {busy ? "Eliminando…" : "Eliminar mi cuenta"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </SettingsGroup>
   );
 }
 
@@ -355,7 +452,8 @@ function SecuritySection() {
   const signedIn = session.login === "google";
   const hasAccount = session.account;
   return (
-    <SettingsPanel id="seguridad" title="Seguridad" intro={signedIn ? "Dónde tenés la sesión abierta." : "Quién puede abrir la app."}>
+    <SettingsPanel id="seguridad" title="Seguridad" intro={signedIn ? "Dónde tenés la sesión abierta." : `Quién puede abrir ${APP_NAME} en esta PC.`}>
+      {session.pinAvailable && <PinGroup />}
       <SettingsGroup title="Sesiones">
         {!signedIn ? (
           <p className="settings__note">
@@ -420,5 +518,153 @@ function SecuritySection() {
         )}
       </SettingsGroup>
     </SettingsPanel>
+  );
+}
+
+/**
+ * Ajustes › Seguridad › PIN: off until turned on here. 4 to 8 numbers; asked when the app opens and
+ * before the important changes. Turning it off or changing it asks for the current one.
+ */
+function PinGroup() {
+  const { session, updateSession } = useWorkspace();
+  const toast = useToast();
+  const { confirmWithPin, pinDialog } = usePinConfirm();
+  // "set": choose one (turning it on, or after confirming the current one to change it).
+  const [choosing, setChoosing] = useState<{ current?: string } | null>(null);
+  const [first, setFirst] = useState("");
+  const [again, setAgain] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const on = session.pinEnabled;
+
+  const startChoosing = (current?: string) => {
+    setFirst("");
+    setAgain("");
+    setProblem(null);
+    setBusy(false);
+    setChoosing({ current });
+  };
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!choosing) return;
+    if (!/^\d{4,8}$/.test(first)) return setProblem("El PIN tiene que tener de 4 a 8 números");
+    if (first !== again) return setProblem("Los dos PIN no coinciden");
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api("/api/pin", { method: "PUT", json: { pin: first, current: choosing.current } });
+      updateSession({ pinEnabled: true });
+      setChoosing(null);
+      toast.info(on ? "PIN cambiado" : "PIN activado");
+    } catch (err) {
+      setProblem(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  const turnOff = async () => {
+    try {
+      const done = await confirmWithPin({ title: "Quitar el PIN", confirmText: "Quitar PIN", note: `${APP_NAME} va a abrir sin pedir PIN.` }, async (pin) => {
+        await api("/api/pin", { method: "DELETE", json: { current: pin } });
+      });
+      if (done) {
+        updateSession({ pinEnabled: false });
+        toast.info("PIN desactivado");
+      }
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+  // To change it: first the current one (checked by the server when saving the new one).
+  const [askingCurrent, setAskingCurrent] = useState(false);
+  const [current, setCurrent] = useState("");
+
+  return (
+    <SettingsGroup title="PIN">
+      {pinDialog}
+      <div className="set-row">
+        <div className="set-row__text">
+          <span className="set-row__label" id="pin-switch">Pedir un PIN</span>
+          <small>
+            {APP_NAME} lo pide cada vez que se abre y antes de los cambios importantes: cambiar o quitar el PIN, cerrar sesión y eliminar la cuenta.
+          </small>
+        </div>
+        <label className="toggle">
+          <input
+            type="checkbox"
+            role="switch"
+            aria-labelledby="pin-switch"
+            checked={on}
+            onChange={() => (on ? void turnOff() : startChoosing())}
+          />
+          <span className="toggle__track" aria-hidden="true" />
+        </label>
+      </div>
+      {on && (
+        <div className="pp-edit__actions">
+          <button
+            type="button"
+            className="btn btn--small"
+            onClick={() => {
+              setCurrent("");
+              setProblem(null);
+              setAskingCurrent(true);
+            }}
+          >
+            Cambiar PIN
+          </button>
+        </div>
+      )}
+      <p className="settings__note">
+        Sirve para que otra persona que use esta PC no entre a tu {APP_NAME}. Si te lo olvidás, en la pantalla del PIN elegí «¿Olvidaste tu PIN?» y volvé a
+        entrar con tu cuenta de Google: el PIN se borra.
+      </p>
+      <Modal open={askingCurrent} title="Cambiar PIN" onClose={() => setAskingCurrent(false)}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (current.length < 4) return setProblem("El PIN tiene de 4 a 8 números");
+            setAskingCurrent(false);
+            startChoosing(current);
+          }}
+        >
+          <PinInput id="pin-actual" label="Tu PIN actual" value={current} onChange={setCurrent} autoFocus />
+          {problem && askingCurrent && (
+            <div className="notice notice--error" role="alert">
+              {problem}
+            </div>
+          )}
+          <div className="modal__foot" style={{ padding: 0, border: 0 }}>
+            <button type="button" className="btn" onClick={() => setAskingCurrent(false)}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn--primary" disabled={current.length < 4}>
+              Seguir
+            </button>
+          </div>
+        </form>
+      </Modal>
+      <Modal open={choosing !== null} title={on ? "Elegí tu nuevo PIN" : "Elegí un PIN"} onClose={() => !busy && setChoosing(null)}>
+        <form onSubmit={save}>
+          <p className="settings__note" style={{ marginTop: 0 }}>
+            De 4 a 8 números. Anotalo en un lugar seguro.
+          </p>
+          <PinInput id="pin-nuevo" label="PIN" value={first} onChange={setFirst} autoFocus />
+          <PinInput id="pin-repetir" label="Repetí el PIN" value={again} onChange={setAgain} />
+          {problem && (
+            <div className="notice notice--error" role="alert">
+              {problem}
+            </div>
+          )}
+          <div className="modal__foot" style={{ padding: 0, border: 0 }}>
+            <button type="button" className="btn" onClick={() => setChoosing(null)} disabled={busy}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn--primary" disabled={busy || first.length < 4 || again.length < 4}>
+              {busy ? "Guardando…" : on ? "Cambiar PIN" : "Activar PIN"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </SettingsGroup>
   );
 }

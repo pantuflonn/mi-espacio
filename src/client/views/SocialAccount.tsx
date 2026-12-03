@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { APP_NAME } from "@/shared/brand";
 import type { SocialStatusDTO } from "@/shared/types";
 import { api, errorMessage } from "../api";
+import { usePinConfirm } from "../components/PinDialog";
 import { useToast } from "../components/Toasts";
 import { SettingsGroup } from "./SettingsPanel";
 
@@ -21,6 +22,7 @@ export function SocialAccountGroup() {
   const toast = useToast();
   const [status, setStatus] = useState<SocialStatusDTO | null>(null);
   const [busy, setBusy] = useState(false);
+  const { confirmWithPin, pinDialog } = usePinConfirm();
 
   const load = useCallback(async () => {
     try {
@@ -43,7 +45,12 @@ export function SocialAccountGroup() {
     if (status.required && !window.confirm(`¿Cerrar sesión? Para volver a usar ${APP_NAME} vas a tener que entrar con Google de nuevo. Tus documentos siguen en esta PC.`)) return;
     setBusy(true);
     try {
-      const s = await api<SocialStatusDTO>("/api/social", { method: "DELETE" });
+      let after: SocialStatusDTO | null = null;
+      const done = await confirmWithPin({ title: "Cerrar sesión", confirmText: "Cerrar sesión" }, async (pin) => {
+        after = await api<SocialStatusDTO>("/api/social", { method: "DELETE", json: { pin } });
+      });
+      const s = after as SocialStatusDTO | null;
+      if (!done || !s) return;
       if (s.required) {
         window.location.href = "/entrar";
         return;
@@ -59,6 +66,7 @@ export function SocialAccountGroup() {
 
   return (
     <SettingsGroup title="Tu cuenta de Google">
+      {pinDialog}
       {status.update.required && (
         <div className="notice notice--warn">
           <span className="grow">

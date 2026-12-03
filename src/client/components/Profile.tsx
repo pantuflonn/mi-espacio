@@ -9,6 +9,7 @@ import { PROFILE_FILE_MAX_BYTES } from "@/shared/limits";
 import { api, errorMessage } from "../api";
 import { prepareCover } from "../image";
 import { sync } from "../editor/sync";
+import { usePinConfirm } from "./PinDialog";
 import { useToast } from "./Toasts";
 import { storageName, useWorkspace } from "./Workspace";
 
@@ -37,6 +38,7 @@ export function Avatar({ profile, size }: { profile: ProfileDTO; size: number })
 export function ProfileButton() {
   const { session, setProfile } = useWorkspace();
   const toast = useToast();
+  const { confirmWithPin, pinDialog } = usePinConfirm();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(session.profile.displayName);
@@ -93,6 +95,7 @@ export function ProfileButton() {
       >
         <Avatar profile={session.profile} size={34} />
       </button>
+      {pinDialog}
       {open && (
         <div className="profile__panel" role="dialog" aria-label="Tu perfil">
           <div className="profile__head">
@@ -164,8 +167,14 @@ export function ProfileButton() {
                 className="btn btn--small"
                 onClick={async () => {
                   if (!window.confirm(`¿Cerrar sesión? Para volver a usar ${APP_NAME} vas a tener que entrar con Google de nuevo. Tus documentos siguen en esta PC.`)) return;
-                  await api("/api/social", { method: "DELETE" }).catch(() => undefined);
-                  window.location.href = "/entrar";
+                  try {
+                    const done = await confirmWithPin({ title: "Cerrar sesión", confirmText: "Cerrar sesión" }, async (pin) => {
+                      await api("/api/social", { method: "DELETE", json: { pin } });
+                    });
+                    if (done) window.location.href = "/entrar";
+                  } catch (err) {
+                    toast.error(errorMessage(err));
+                  }
                 }}
               >
                 Cerrar sesión
