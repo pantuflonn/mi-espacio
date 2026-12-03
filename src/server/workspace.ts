@@ -42,7 +42,10 @@ interface FolderRow {
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
+  parent_id: string | null;
+  trashed_by: string | null;
   doc_count?: number;
+  folder_count?: number;
 }
 
 interface DocRow {
@@ -82,12 +85,53 @@ function folderDTO(r: FolderRow): FolderDTO {
   return {
     id: r.id,
     name: r.name,
+    parentId: r.parent_id ?? null,
     hasCover: !!r.cover_remote_id,
     coverVersion: r.cover_updated_at,
     documentCount: r.doc_count ?? 0,
+    folderCount: r.folder_count ?? 0,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
+}
+
+/** The counts each folder card shows: its own documents and the folders right inside it. */
+const COUNTS = `(SELECT COUNT(*) FROM documents d WHERE d.folder_id = f.id AND d.deleted_at IS NULL) AS doc_count,
+  (SELECT COUNT(*) FROM folders s WHERE s.parent_id = f.id AND s.deleted_at IS NULL) AS folder_count`;
+
+/** How deep folders go (Inicio's folder is the first level): enough for «Facultad › Año › Materia › Tema…». */
+export const MAX_FOLDER_DEPTH = 8;
+
+/** The folder and the ones above it, from Inicio down: [Facultad, Cálculos]. */
+export function folderPath(userId: string, id: string): { id: string; name: string }[] {
+  const out: { id: string; name: string }[] = [];
+  let cur: string | null = id;
+  for (let i = 0; cur && i <= MAX_FOLDER_DEPTH + 2; i++) {
+    const r = db().prepare("SELECT id, name, parent_id FROM folders WHERE id = ? AND user_id = ?").get(cur, userId) as { id: string; name: string; parent_id: string | null } | undefined;
+    if (!r) break;
+    out.unshift({ id: r.id, name: r.name });
+    cur = r.parent_id;
+  }
+  return out;
+}
+
+/** «Facultad › Cálculos matemáticos». */
+export function folderPathName(userId: string, id: string): string {
+  return folderPath(userId, id)
+    .map((p) => p.name)
+    .join(" › ");
+}
+
+/** The folder and every folder inside it, at any depth (the folder first). */
+export function folderTree(userId: string, id: string, includeDeleted = false): string[] {
+  const out = [id];
+  for (let i = 0; i < out.length; i++) {
+    const kids = db()
+      .prepare(`SELECT id FROM folders WHERE parent_id = ? AND user_id = ?${includeDeleted ? "" : " AND deleted_at IS NULL"}`)
+      .all(out[i], userId) as { id: string }[];
+    for (const k of kids) if (!out.includes(k.id)) out.push(k.id);
+  }
+  return out;
 }
 
 export function docDTO(r: DocRow): DocumentDTO {
@@ -220,7 +264,10 @@ export async function importFromRemote(user: User, ws: Workspace): Promise<{ fol
   const children = await ws.storage.listChildren(ws.rootId);
   const coverFiles = await ws.storage.listChildren(ws.coversId);
   const coverFor = new Map(coverFiles.filter((c) => c.appProperties.wsTarget).map((c) => [c.appProperties.wsTarget, c]));
-  for (const f of children.filter((c) => c.appProperties.wsRole === "folder")) {
+  // Folders inside folders come after their parent (parent_id points at a folder already imported).
+  const pending: { f: RemoteFile; parentId: string | null; depth: number }[] = children.filter((c) => c.appProperties.wsRole === "folder").map((f) => ({ f, parentId: null, depth: 1 }));
+  for (let i = 0; i < pending.length; i++) {
+    const { f, parentId, depth } = pending[i];
     let folderId = f.appProperties.wsId;
     const known = db().prepare("SELECT id, user_id FROM folders WHERE remote_id = ? OR id = ?").get(f.id, folderId ?? "") as { id: string; user_id: string } | undefined;
     if (known && known.user_id !== user.id) continue;
@@ -229,14 +276,18 @@ export async function importFromRemote(user: User, ws: Workspace): Promise<{ fol
       const cover = coverFor.get(`folder:${folderId}`);
       db()
         .prepare(
-          "INSERT INTO folders (id, user_id, name, remote_id, cover_remote_id, cover_mime, cover_updated_at, sort_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO folders (id, user_id, name, remote_id, parent_id, cover_remote_id, cover_mime, cover_updated_at, sort_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .run(folderId, user.id, f.name, f.id, cover?.id ?? null, cover?.mimeType ?? null, cover ? cover.modifiedTime : null, Number(f.appProperties.wsSort ?? folders), f.modifiedTime, f.modifiedTime);
+        .run(folderId, user.id, f.name, f.id, parentId, cover?.id ?? null, cover?.mimeType ?? null, cover ? cover.modifiedTime : null, Number(f.appProperties.wsSort ?? folders), f.modifiedTime, f.modifiedTime);
       folders++;
     } else {
       folderId = known.id;
     }
-    for (const d of (await ws.storage.listChildren(f.id)).filter((c) => c.appProperties.wsRole === "document")) {
+    const inside = await ws.storage.listChildren(f.id);
+    if (depth < MAX_FOLDER_DEPTH) {
+      for (const sub of inside.filter((c) => c.appProperties.wsRole === "folder")) pending.push({ f: sub, parentId: folderId!, depth: depth + 1 });
+    }
+    for (const d of inside.filter((c) => c.appProperties.wsRole === "document")) {
       if (db().prepare("SELECT 1 FROM documents WHERE remote_id = ?").get(d.id)) continue;
       const { title, ext } = splitName(d.name);
       if (!STORABLE.has(ext)) continue;
@@ -317,38 +368,70 @@ export async function reconcile(user: User): Promise<{ checked: number; renamed:
 
 // ---------- folders ----------
 
+const folderOrder = (sort: SortMode) => (sort === "name" ? "f.name COLLATE NOCASE ASC" : sort === "recent" ? "f.updated_at DESC" : "f.sort_index ASC, f.created_at ASC");
+
+/** Inicio's folders: the ones that aren't inside another folder. */
 export function listFolders(user: User, sort: SortMode): FolderDTO[] {
-  const order = sort === "name" ? "f.name COLLATE NOCASE ASC" : sort === "recent" ? "f.updated_at DESC" : "f.sort_index ASC, f.created_at ASC";
   const rows = db()
-    .prepare(
-      `SELECT f.*, (SELECT COUNT(*) FROM documents d WHERE d.folder_id = f.id AND d.deleted_at IS NULL) AS doc_count
-       FROM folders f WHERE f.user_id = ? AND f.deleted_at IS NULL ORDER BY ${order}`,
-    )
+    .prepare(`SELECT f.*, ${COUNTS} FROM folders f WHERE f.user_id = ? AND f.parent_id IS NULL AND f.deleted_at IS NULL ORDER BY ${folderOrder(sort)}`)
     .all(user.id) as unknown as FolderRow[];
   return rows.map(folderDTO);
 }
 
-export function getFolder(user: User, id: string): FolderDTO {
-  const row = db()
-    .prepare(
-      `SELECT f.*, (SELECT COUNT(*) FROM documents d WHERE d.folder_id = f.id AND d.deleted_at IS NULL) AS doc_count
-       FROM folders f WHERE f.id = ? AND f.user_id = ? AND f.deleted_at IS NULL`,
-    )
-    .get(id, user.id) as FolderRow | undefined;
-  if (!row) throw notFound("La carpeta no existe");
-  return folderDTO(row);
+/** The folders right inside a folder. */
+export function listSubfolders(user: User, parentId: string, sort: SortMode): FolderDTO[] {
+  getFolderRow(user.id, parentId);
+  const rows = db()
+    .prepare(`SELECT f.*, ${COUNTS} FROM folders f WHERE f.user_id = ? AND f.parent_id = ? AND f.deleted_at IS NULL ORDER BY ${folderOrder(sort)}`)
+    .all(user.id, parentId) as unknown as FolderRow[];
+  return rows.map(folderDTO);
 }
 
-export async function createFolder(user: User, rawName: unknown): Promise<FolderDTO> {
+/** Every folder, each with its whole path («Facultad › Cálculos»), in the order Inicio shows them (to move a document anywhere). */
+export function allFolders(user: User): FolderDTO[] {
+  const rows = db().prepare(`SELECT f.*, ${COUNTS} FROM folders f WHERE f.user_id = ? AND f.deleted_at IS NULL ORDER BY f.sort_index, f.created_at`).all(user.id) as unknown as FolderRow[];
+  const byParent = new Map<string | null, FolderRow[]>();
+  for (const r of rows) {
+    const k = r.parent_id ?? null;
+    byParent.set(k, [...(byParent.get(k) ?? []), r]);
+  }
+  const out: FolderDTO[] = [];
+  const walk = (parent: string | null, prefix: string, depth: number) => {
+    if (depth > MAX_FOLDER_DEPTH + 1) return;
+    for (const r of byParent.get(parent) ?? []) {
+      const pathName = prefix ? `${prefix} › ${r.name}` : r.name;
+      out.push({ ...folderDTO(r), pathName });
+      walk(r.id, pathName, depth + 1);
+    }
+  };
+  walk(null, "", 1);
+  return out;
+}
+
+export function getFolder(user: User, id: string): FolderDTO {
+  const row = db().prepare(`SELECT f.*, ${COUNTS} FROM folders f WHERE f.id = ? AND f.user_id = ? AND f.deleted_at IS NULL`).get(id, user.id) as FolderRow | undefined;
+  if (!row) throw notFound("La carpeta no existe");
+  const path = folderPath(user.id, id);
+  return { ...folderDTO(row), path, pathName: path.map((p) => p.name).join(" › ") };
+}
+
+/** A new folder: on Inicio, or inside `parentId` (it then shows only inside that folder). */
+export async function createFolder(user: User, rawName: unknown, parentId?: unknown): Promise<FolderDTO> {
   const name = requireName(rawName, "la carpeta");
+  if (parentId !== undefined && parentId !== null && typeof parentId !== "string") throw badRequest("Carpeta inválida");
+  const parent = typeof parentId === "string" && parentId ? getFolderRow(user.id, parentId) : null;
+  if (parent && folderPath(user.id, parent.id).length >= MAX_FOLDER_DEPTH) {
+    throw badRequest(`Se pueden poner carpetas hasta ${MAX_FOLDER_DEPTH} niveles adentro`);
+  }
   const ws = await ensureWorkspace(user);
   const id = randomId(12);
-  const sort = nextSort("folders", "user_id = ?", user.id);
-  const remote = await ws.storage.createFolder(name, ws.rootId, { wsRole: "folder", wsId: id, wsSort: String(sort) });
+  const sort = parent ? nextSort("folders", "parent_id = ?", parent.id) : nextSort("folders", "user_id = ? AND parent_id IS NULL", user.id);
+  const remote = await ws.storage.createFolder(name, parent ? parent.remote_id : ws.rootId, { wsRole: "folder", wsId: id, wsSort: String(sort) });
   const t = now();
   db()
-    .prepare("INSERT INTO folders (id, user_id, name, remote_id, sort_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(id, user.id, name, remote.id, sort, t, t);
+    .prepare("INSERT INTO folders (id, user_id, name, remote_id, parent_id, sort_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, user.id, name, remote.id, parent?.id ?? null, sort, t, t);
+  if (parent) db().prepare("UPDATE folders SET updated_at = ? WHERE id = ?").run(t, parent.id);
   pcFolderCreated(user, id);
   return getFolder(user, id);
 }
@@ -363,25 +446,47 @@ export async function renameFolder(user: User, id: string, rawName: unknown): Pr
   return getFolder(user, id);
 }
 
-/** Moves the folder, its documents and its covers to Drive's trash (recoverable there for 30 days). */
-export async function deleteFolder(user: User, id: string): Promise<void> {
+/**
+ * Sends the folder to the Papelera with everything inside it (its documents and its folders, at
+ * any depth): they leave the app's lists but nothing is erased; Ajustes › Papelera brings them
+ * back. Returns the folders that went (the editor closes any document of them).
+ */
+export async function deleteFolder(user: User, id: string): Promise<string[]> {
   const row = getFolderRow(user.id, id);
+  const tree = folderTree(user.id, id);
+  // A copy edited in Documentos › Miiseik documentos that the app didn't take yet comes in first.
+  const docs = db()
+    .prepare(`SELECT id, cover_remote_id FROM documents WHERE folder_id IN (${tree.map(() => "?").join(",")}) AND deleted_at IS NULL`)
+    .all(...tree) as unknown as DocRow[];
+  for (const d of docs) await pcPickUp(user, d.id);
   const ws = await ensureWorkspace(user);
   await ws.storage.trash(row.remote_id);
-  const docs = db().prepare("SELECT id, cover_remote_id FROM documents WHERE folder_id = ? AND deleted_at IS NULL").all(id) as unknown as DocRow[];
+  const subfolders = tree.slice(1).map((f) => getFolderRowAny(user.id, f));
   const t = now();
   transaction(() => {
-    db().prepare("UPDATE folders SET deleted_at = ? WHERE id = ?").run(t, id);
-    db().prepare("UPDATE documents SET deleted_at = ? WHERE folder_id = ? AND deleted_at IS NULL").run(t, id);
+    db().prepare("UPDATE folders SET deleted_at = ?, trashed_by = NULL WHERE id = ?").run(t, id);
+    for (const f of tree.slice(1)) db().prepare("UPDATE folders SET deleted_at = ?, trashed_by = ? WHERE id = ? AND deleted_at IS NULL").run(t, id, f);
+    for (const f of tree) db().prepare("UPDATE documents SET deleted_at = ?, trashed_by = ? WHERE folder_id = ? AND deleted_at IS NULL").run(t, id, f);
   });
-  const covers = [row.cover_remote_id, ...docs.map((d) => d.cover_remote_id)].filter((c): c is string => !!c);
+  const covers = [row.cover_remote_id, ...subfolders.map((f) => f?.cover_remote_id), ...docs.map((d) => d.cover_remote_id)].filter((c): c is string => !!c);
   background("trash covers", () => Promise.all(covers.map((c) => ws.storage.trash(c))));
   followFolder(user, id, "trash");
+  return tree;
 }
 
-export async function reorderFolders(user: User, ids: unknown): Promise<void> {
+function getFolderRowAny(userId: string, id: string): FolderRow | undefined {
+  return db().prepare("SELECT * FROM folders WHERE id = ? AND user_id = ?").get(id, userId) as FolderRow | undefined;
+}
+
+/** New order of Inicio's folders, or (with `parentId`) of the folders inside one. */
+export async function reorderFolders(user: User, ids: unknown, parentId?: unknown): Promise<void> {
   if (!Array.isArray(ids) || !ids.every((x) => typeof x === "string")) throw badRequest("Orden inválido");
-  const rows = db().prepare("SELECT id, remote_id FROM folders WHERE user_id = ? AND deleted_at IS NULL").all(user.id) as unknown as FolderRow[];
+  const parent = typeof parentId === "string" && parentId ? getFolderRow(user.id, parentId).id : null;
+  const rows = (
+    parent
+      ? db().prepare("SELECT id, remote_id FROM folders WHERE user_id = ? AND parent_id = ? AND deleted_at IS NULL").all(user.id, parent)
+      : db().prepare("SELECT id, remote_id FROM folders WHERE user_id = ? AND parent_id IS NULL AND deleted_at IS NULL").all(user.id)
+  ) as unknown as FolderRow[];
   const byId = new Map(rows.map((r) => [r.id, r]));
   const ordered = (ids as string[]).filter((id) => byId.has(id));
   transaction(() => {
@@ -389,7 +494,7 @@ export async function reorderFolders(user: User, ids: unknown): Promise<void> {
   });
   const ws = await ensureWorkspace(user);
   background("folder order in Drive", () => Promise.all(ordered.map((id, i) => ws.storage.setAppProperties(byId.get(id)!.remote_id, { wsSort: String(i) }))));
-  setPreference(user, "sort.folders", "manual");
+  setPreference(user, parent ? `sort.docs.${parent}` : "sort.folders", "manual");
   publishSoonIfAny(user.id);
 }
 
@@ -496,12 +601,14 @@ export async function moveDocument(user: User, id: string, folderId: unknown): P
   return getDocument(user, id);
 }
 
+/** Sends the document to the Papelera (Ajustes › Papelera brings it back to its folder). */
 export async function deleteDocument(user: User, id: string): Promise<void> {
   const row = getDocRow(user.id, id);
+  await pcPickUp(user, id);
   const ws = await ensureWorkspace(user);
   const store = await contentStore(user, row);
   await store.storage.trash(store.id);
-  db().prepare("UPDATE documents SET deleted_at = ? WHERE id = ?").run(now(), id);
+  db().prepare("UPDATE documents SET deleted_at = ?, trashed_by = NULL WHERE id = ?").run(now(), id);
   if (row.cover_remote_id) background("trash cover", () => ws.storage.trash(row.cover_remote_id!));
   if (!store.viaDrive) followDocument(user, id, "trash");
 }
@@ -814,11 +921,11 @@ export async function search(user: User, rawQuery: string, includeContent: boole
   const folders = (
     db()
       .prepare(
-        `SELECT f.*, (SELECT COUNT(*) FROM documents d WHERE d.folder_id = f.id AND d.deleted_at IS NULL) AS doc_count
+        `SELECT f.*, ${COUNTS}
          FROM folders f WHERE f.user_id = ? AND f.deleted_at IS NULL AND f.name LIKE ? ESCAPE '\\' ORDER BY f.name COLLATE NOCASE LIMIT 50`,
       )
       .all(user.id, like) as unknown as FolderRow[]
-  ).map(folderDTO);
+  ).map((r) => ({ ...folderDTO(r), pathName: folderPathName(user.id, r.id) }));
   const byName = db()
     .prepare(
       `SELECT d.*, f.name AS folder_name FROM documents d JOIN folders f ON f.id = d.folder_id

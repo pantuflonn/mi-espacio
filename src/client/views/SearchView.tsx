@@ -74,7 +74,7 @@ export function SearchView() {
               <h2>Carpetas</h2>
               <div className="grid">
                 {result.folders.map((f) => (
-                  <FolderCard key={f.id} folder={f} onChanged={() => void run()} onPickCover={cover.pick} />
+                  <FolderCard key={f.id} folder={f} onChanged={() => void run()} onPickCover={cover.pick} showPath />
                 ))}
               </div>
             </section>

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { APP_NAME } from "@/shared/brand";
-import type { SessionDTO } from "@/shared/types";
+import type { SessionDTO, TrashDTO, TrashItemDTO } from "@/shared/types";
 import { api, errorMessage, formatDate } from "../api";
 import { ConfirmModal, Modal } from "../components/Modal";
 import { PinInput, usePinConfirm } from "../components/PinDialog";
@@ -67,6 +67,13 @@ const ICONS: Record<SettingsSection, ReactNode> = {
       <path d="M9 1.8v3h3M6 8.5h4M6 11h4" />
     </>
   ),
+  papelera: (
+    <>
+      <path d="M2.6 4.2h10.8M6.2 4.2V2.6h3.6v1.6" />
+      <path d="M3.8 4.2l.7 9.4c.05.6.5 1 1.1 1h4.8c.6 0 1.05-.4 1.1-1l.7-9.4" />
+      <path d="M6.6 6.8v5M9.4 6.8v5" />
+    </>
+  ),
   conexiones: (
     <>
       <path d="M6.6 9.4a2.6 2.6 0 0 0 3.7 0l2.1-2.1a2.6 2.6 0 0 0-3.7-3.7l-.6.6" />
@@ -97,6 +104,7 @@ const SECTIONS: SectionDef[] = [
   { id: "seguridad", label: "Seguridad", words: "pin bloqueo clave codigo contraseña sesiones cerrar sesion dispositivos", group: 1, show: () => true },
   { id: "apariencia", label: "Apariencia", words: "tema claro oscuro sistema barra superior transparente perfil fondo", group: 2, show: () => true },
   { id: "documentos", label: "Documentos", words: "guardar donde se guardan drive carpeta pc explorador firma editor", group: 2, show: () => true },
+  { id: "papelera", label: "Papelera", words: "borrados eliminados recuperar restaurar vaciar tacho basura 7 dias", group: 2, show: (s) => s.storageWhere !== "device" },
   { id: "conexiones", label: "Conexiones", words: "servicios google drive gmail discord steam microsoft permisos conectar desconectar revocar", group: 3, show: () => true },
   { id: "administracion", label: "Administración", words: "admin reportes moderacion suspender cuentas", group: 4, show: (s) => s.isAdmin },
 ];
@@ -214,6 +222,8 @@ function SectionBody({ section }: { section: SettingsSection }) {
       return <AppearanceSection />;
     case "documentos":
       return <DocumentsSection />;
+    case "papelera":
+      return <TrashSection />;
     case "conexiones":
       return (
         <SettingsPanel id="conexiones" title="Conexiones">
@@ -666,5 +676,140 @@ function PinGroup() {
         </form>
       </Modal>
     </SettingsGroup>
+  );
+}
+
+/**
+ * Ajustes › Papelera: what was deleted, to put back where it was or delete for good. With «Vaciar
+ * sola» on, what has been here more than 7 days goes by itself (off until turned on).
+ */
+function TrashSection() {
+  const { reloadFolders, updateSession } = useWorkspace();
+  const toast = useToast();
+  const [trash, setTrash] = useState<TrashDTO | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ item: TrashItemDTO } | "all" | null>(null);
+  const load = useCallback(async () => {
+    try {
+      setTrash(await api<TrashDTO>("/api/papelera"));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  }, [toast]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const label = (it: TrashItemDTO) => (it.kind === "document" ? `${it.name}.${it.ext}` : it.name);
+  const restore = async (it: TrashItemDTO) => {
+    setBusy(`${it.kind}:${it.id}`);
+    try {
+      const r = await api<{ folderId: string | null; alsoRestored: string[] }>("/api/papelera", { method: "POST", json: { action: "restore", kind: it.kind, id: it.id } });
+      const also = r.alsoRestored.length ? ` (también volvió ${r.alsoRestored.length === 1 ? "la carpeta" : "las carpetas"} «${r.alsoRestored.join("», «")}», donde estaba)` : "";
+      toast.info(`«${label(it)}» volvió a ${it.place ? `«${it.place}»` : "Inicio"}${also}`);
+      void reloadFolders();
+      await load();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const setAuto = async (on: boolean) => {
+    setTrash((t) => (t ? { ...t, autoEmpty: on } : t));
+    try {
+      setTrash(await api<TrashDTO>("/api/papelera", { method: "PUT", json: { autoEmpty: on } }));
+      updateSession({ trashAutoEmpty: on });
+      toast.info(on ? "La papelera se va a vaciar sola: lo que tenga más de 7 días se borra" : "La papelera ya no se vacía sola");
+    } catch (e) {
+      setTrash((t) => (t ? { ...t, autoEmpty: !on } : t));
+      toast.error(errorMessage(e));
+    }
+  };
+
+  const items = trash?.items ?? [];
+  return (
+    <SettingsPanel id="papelera" title="Papelera" intro={`Lo que borrás en ${APP_NAME} queda acá, no en la papelera de Windows. Restauralo y vuelve a su lugar.`}>
+      <SettingsGroup title="Vaciar sola">
+        <div className="set-row">
+          <div className="set-row__text">
+            <span className="set-row__label" id="papelera-sola">Borrar lo que tenga más de {trash?.days ?? 7} días</span>
+            <small>Apagado: lo borrado queda acá hasta que vos lo elimines (de a uno o con «Vaciar papelera»).</small>
+          </div>
+          <label className="toggle">
+            <input type="checkbox" role="switch" aria-labelledby="papelera-sola" checked={!!trash?.autoEmpty} disabled={!trash} onChange={(e) => void setAuto(e.target.checked)} />
+            <span className="toggle__track" aria-hidden="true" />
+          </label>
+        </div>
+      </SettingsGroup>
+      <SettingsGroup title={`En la papelera${items.length ? ` (${items.length})` : ""}`}>
+        {!trash && <p>Cargando…</p>}
+        {trash && items.length === 0 && <p className="settings__note">La papelera está vacía.</p>}
+        {items.length > 0 && (
+          <ul className="trash-list" data-testid="papelera">
+            {items.map((it) => (
+              <li key={`${it.kind}:${it.id}`} className="trash-item">
+                <span className="trash-item__icon" aria-hidden="true">
+                  {it.kind === "folder" ? (
+                    <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
+                      <path d="M1.8 4.2c0-.6.4-1 1-1h3.4l1.4 1.5h5.6c.6 0 1 .4 1 1v6.9c0 .6-.4 1-1 1H2.8c-.6 0-1-.4-1-1Z" />
+                    </svg>
+                  ) : (
+                    `.${it.ext}`
+                  )}
+                </span>
+                <span className="trash-item__text">
+                  <strong>{label(it)}</strong>
+                  <small>
+                    {it.kind === "folder"
+                      ? `Carpeta${it.folders || it.documents ? ` con ${[it.folders ? `${it.folders} carpeta${it.folders === 1 ? "" : "s"}` : "", `${it.documents ?? 0} documento${it.documents === 1 ? "" : "s"}`].filter(Boolean).join(" y ")}` : ""} · `
+                      : ""}
+                    estaba en {it.place ? `«${it.place}»` : "Inicio"} · borrado {formatDate(it.deletedAt)}
+                    {it.expiresAt ? ` · se borra ${formatDate(it.expiresAt)}` : ""}
+                  </small>
+                </span>
+                <span className="trash-item__actions">
+                  <button type="button" className="btn btn--small" disabled={busy !== null} onClick={() => void restore(it)}>
+                    {busy === `${it.kind}:${it.id}` ? "Restaurando…" : "Restaurar"}
+                  </button>
+                  <button type="button" className="btn btn--small btn--danger" disabled={busy !== null} onClick={() => setConfirm({ item: it })}>
+                    Eliminar para siempre
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {items.length > 0 && (
+          <div className="pp-edit__actions">
+            <button type="button" className="btn btn--small btn--danger" disabled={busy !== null} onClick={() => setConfirm("all")}>
+              Vaciar papelera
+            </button>
+          </div>
+        )}
+      </SettingsGroup>
+      <ConfirmModal
+        open={confirm !== null}
+        title={confirm === "all" ? "¿Vaciar la papelera?" : "¿Eliminar para siempre?"}
+        confirmText={confirm === "all" ? "Vaciar papelera" : "Eliminar para siempre"}
+        danger
+        onClose={() => setConfirm(null)}
+        onConfirm={async () => {
+          if (confirm === "all") {
+            setTrash(await api<TrashDTO>("/api/papelera", { method: "DELETE" }));
+            toast.info("La papelera quedó vacía");
+          } else if (confirm) {
+            setTrash(await api<TrashDTO>("/api/papelera", { method: "POST", json: { action: "purge", kind: confirm.item.kind, id: confirm.item.id } }));
+            toast.info(`«${label(confirm.item)}» se eliminó para siempre`);
+          }
+        }}
+      >
+        {confirm === "all"
+          ? `Se borran para siempre ${items.length === 1 ? "la cosa que hay" : `las ${items.length} cosas que hay`} en la papelera, con su historial de versiones. No se puede deshacer.`
+          : confirm
+            ? `«${label(confirm.item)}»${confirm.item.kind === "folder" ? " y todo lo que tiene adentro" : ""} se borra para siempre, con su historial de versiones. No se puede deshacer.`
+            : null}
+      </ConfirmModal>
+    </SettingsPanel>
   );
 }

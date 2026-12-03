@@ -164,6 +164,20 @@ export class LocalStorage implements StorageProvider {
     });
   }
 
+  async untrash(id: string): Promise<void> {
+    await this.mutate(id, (meta) => {
+      meta.trashed = false;
+    });
+  }
+
+  async remove(id: string): Promise<void> {
+    const key = `${this.dir}:${id}`;
+    await (LocalStorage.locks.get(key) ?? Promise.resolve()).catch(() => undefined);
+    await withRetry(() => fs.rm(this.metaPath(id), { force: true }));
+    await withRetry(() => fs.rm(this.binPath(id), { force: true }));
+    await withRetry(() => fs.rm(path.join(this.dir, `${safe(id)}.revs`), { recursive: true, force: true }));
+  }
+
   async setAppProperties(id: string, props: AppProps): Promise<void> {
     await this.mutate(id, (meta) => {
       for (const [k, v] of Object.entries(props)) {

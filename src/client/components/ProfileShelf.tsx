@@ -2,11 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import type { PublicProfileDTO, ShelfDTO } from "@/shared/types";
+import type { FolderDTO, PublicProfileDTO, ShelfDTO } from "@/shared/types";
 import { api, errorMessage } from "../api";
 import { Modal } from "./Modal";
 import { useToast } from "./Toasts";
-import { useWorkspace } from "./Workspace";
 
 type Row = "documentos" | "carpetas";
 
@@ -126,12 +125,21 @@ export function ProfileShelf({ profile }: { profile: PublicProfileDTO }) {
 
 /** Choose which of your folders appear on your profile. */
 function FolderPicker({ open, current, onClose, onSaved }: { open: boolean; current: string[]; onClose: () => void; onSaved: (s: ShelfDTO) => void }) {
-  const { folders } = useWorkspace();
   const toast = useToast();
   const [chosen, setChosen] = useState<string[]>(current);
   const [busy, setBusy] = useState(false);
+  // Every folder, also those inside others (each one is shown on its own: «Facultad › Cálculos»).
+  const [folders, setFolders] = useState<FolderDTO[] | null>(null);
   useEffect(() => {
-    if (open) setChosen(current);
+    if (!open) return;
+    setChosen(current);
+    setFolders(null);
+    api<{ folders: FolderDTO[] }>("/api/folders?all=1")
+      .then((r) => setFolders(r.folders))
+      .catch((e) => {
+        setFolders([]);
+        toast.error(errorMessage(e));
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
@@ -176,7 +184,7 @@ function FolderPicker({ open, current, onClose, onSaved }: { open: boolean; curr
               <label>
                 <input type="checkbox" checked={chosen.includes(f.id)} onChange={() => toggle(f.id)} />
                 <span className="grow">
-                  {f.name}
+                  {f.pathName ?? f.name}
                   <small> · {f.documentCount} documento{f.documentCount === 1 ? "" : "s"}</small>
                 </span>
               </label>

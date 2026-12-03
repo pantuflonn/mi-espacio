@@ -3,22 +3,31 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { SettingsLink } from "../settingsNav";
-import type { DocumentDTO, RevisionDTO, StorageChoice } from "@/shared/types";
+import type { DocumentDTO, FolderDTO, RevisionDTO, StorageChoice } from "@/shared/types";
 import { api, errorMessage, formatDate, formatSize } from "../api";
 import { Modal } from "./Modal";
 import { useToast } from "./Toasts";
 import { useWorkspace } from "./Workspace";
 
 export function MoveDialog({ doc, open, onClose, onMoved }: { doc: DocumentDTO; open: boolean; onClose: () => void; onMoved: (d: DocumentDTO) => void }) {
-  const { folders, reloadFolders } = useWorkspace();
+  const { reloadFolders } = useWorkspace();
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Every folder, also those inside others («Facultad › Cálculos»).
+  const [folders, setFolders] = useState<FolderDTO[] | null>(null);
   useEffect(() => {
     if (open) {
       setTarget("");
       setError(null);
       setBusy(false);
+      setFolders(null);
+      api<{ folders: FolderDTO[] }>("/api/folders?all=1")
+        .then((r) => setFolders(r.folders))
+        .catch((e) => {
+          setFolders([]);
+          setError(errorMessage(e));
+        });
     }
   }, [open]);
   const options = (folders ?? []).filter((f) => f.id !== doc.folderId);
@@ -52,7 +61,9 @@ export function MoveDialog({ doc, open, onClose, onMoved }: { doc: DocumentDTO; 
         </>
       }
     >
-      {options.length === 0 ? (
+      {folders === null ? (
+        <p>Cargando carpetas…</p>
+      ) : options.length === 0 ? (
         <p>No hay otras carpetas. Creá una desde Inicio.</p>
       ) : (
         <label className="field">
@@ -60,7 +71,7 @@ export function MoveDialog({ doc, open, onClose, onMoved }: { doc: DocumentDTO; 
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">Elegí una carpeta…</option>
             {options.map((f) => (
-              <option key={f.id} value={f.id}>{f.name}</option>
+              <option key={f.id} value={f.id}>{f.pathName ?? f.name}</option>
             ))}
           </select>
         </label>

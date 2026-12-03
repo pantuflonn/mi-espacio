@@ -13,15 +13,13 @@ import { Menu, type MenuItem } from "./Menu";
 import { ConfirmModal, PromptModal } from "./Modal";
 import { useToast } from "./Toasts";
 import { placeOf, useWorkspace } from "./Workspace";
+import { trashWords, undoAction } from "../papelera";
 
-/** What deleting does, in words that match where the documents are kept. */
-function trashText(place: "local" | "device" | "drive", what: string): { confirm: string; done: string } {
-  if (place === "device") {
-    return { confirm: `${what} va a la papelera de tu carpeta de Mi espacio, en tu PC (.mi-espacio › papelera), de donde lo podés recuperar.`, done: "se movió a la papelera de tu carpeta" };
-  }
-  return place === "local"
-    ? { confirm: `${what} se elimina de la app. En esta PC no hay papelera: no se puede recuperar desde la app.`, done: "se eliminó" }
-    : { confirm: `${what} va a la papelera de Google Drive, donde se puede recuperar durante 30 días.`, done: "se movió a la papelera de Google Drive" };
+/** «2 carpetas · 3 documentos» (what is right inside a folder). */
+export function folderContents(f: Pick<FolderDTO, "documentCount" | "folderCount">): string {
+  const docs = f.documentCount === 1 ? "1 documento" : `${f.documentCount} documentos`;
+  if (!f.folderCount) return docs;
+  return `${f.folderCount === 1 ? "1 carpeta" : `${f.folderCount} carpetas`} · ${docs}`;
 }
 
 type DragProps = Partial<HTMLAttributes<HTMLDivElement>> & Record<string, unknown>;
@@ -32,17 +30,20 @@ export function FolderCard({
   onChanged,
   onPickCover,
   onMove,
+  showPath,
 }: {
   folder: FolderDTO;
   dragProps?: DragProps;
   onChanged: () => void;
   onPickCover: (endpoint: string) => void;
   onMove?: (delta: -1 | 1) => void;
+  /** Says which folder it is in (search results). */
+  showPath?: boolean;
 }) {
   const toast = useToast();
-  const { session } = useWorkspace();
+  const { session, reloadFolders } = useWorkspace();
+  const above = showPath && folder.parentId && folder.pathName ? folder.pathName.split(" › ").slice(0, -1).join(" › ") : "";
   const { forget } = useEditor();
-  const local = session.storageMode === "local";
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   const items: MenuItem[] = [
     { label: "Abrir", href: `/carpeta/${folder.id}` },
@@ -70,7 +71,8 @@ export function FolderCard({
         <Cover src={folder.hasCover ? `/api/folders/${folder.id}/cover` : null} version={folder.coverVersion} placeholder={folder.name.slice(0, 1)} />
         <div className="card__body">
           <span className="card__title" title={folder.name}>{folder.name}</span>
-          <span className="card__meta">{folder.documentCount === 1 ? "1 documento" : `${folder.documentCount} documentos`}</span>
+          <span className="card__meta">{folderContents(folder)}</span>
+          {above && <span className="card__meta">en {above}</span>}
         </div>
       </Link>
       <div className="card__menu">
@@ -91,17 +93,24 @@ export function FolderCard({
       <ConfirmModal
         open={dialog === "delete"}
         title="Eliminar carpeta"
-        confirmText={local ? "Eliminar" : "Mover a la papelera"}
+        confirmText={trashWords(session, "").button}
         danger
         onClose={() => setDialog(null)}
         onConfirm={async () => {
-          forget({ folderId: folder.id });
-          await api(`/api/folders/${folder.id}`, { method: "DELETE" });
-          toast.info(`“${folder.name}” ${trashText(placeOf(session), "").done}`);
+          const r = await api<{ folderIds?: string[] }>(`/api/folders/${folder.id}`, { method: "DELETE" });
+          for (const f of r.folderIds ?? [folder.id]) forget({ folderId: f });
+          const undo =
+            placeOf(session) === "device"
+              ? undefined
+              : undoAction("folder", folder.id, () => {
+                  onChanged();
+                  void reloadFolders();
+                }, toast.error);
+          toast.info(`“${folder.name}” ${trashWords(session, "").done}`, undo);
           onChanged();
         }}
       >
-        <p>{trashText(placeOf(session), `La carpeta “${folder.name}” (con ${folder.documentCount === 1 ? "1 documento" : `${folder.documentCount} documentos`})`).confirm}</p>
+        <p>{trashWords(session, `La carpeta “${folder.name}”, con todo lo que tiene adentro (${folderContents(folder)}),`).confirm}</p>
       </ConfirmModal>
     </div>
   );
@@ -126,7 +135,6 @@ export function DocCard({
   const router = useRouter();
   const { reloadFolders, session } = useWorkspace();
   const { forget } = useEditor();
-  const local = session.storageMode === "local";
   const sync = useSyncStates()[doc.id];
   const [dialog, setDialog] = useState<"rename" | "delete" | "move" | "email" | "history" | "storage" | null>(null);
   const href = `/documento/${doc.id}`;
@@ -195,18 +203,19 @@ export function DocCard({
       <ConfirmModal
         open={dialog === "delete"}
         title="Eliminar documento"
-        confirmText={local ? "Eliminar" : "Mover a la papelera"}
+        confirmText={trashWords(session, "").button}
         danger
         onClose={() => setDialog(null)}
         onConfirm={async () => {
           forget({ docId: doc.id });
           await api(`/api/documents/${doc.id}`, { method: "DELETE" });
           await reloadFolders();
-          toast.info(`“${doc.fileName}” ${trashText(placeOf(session), "").done}`);
+          const undo = placeOf(session) === "device" ? undefined : undoAction("document", doc.id, onChanged, toast.error);
+          toast.info(`“${doc.fileName}” ${trashWords(session, "").done}`, undo);
           onChanged();
         }}
       >
-        <p>{trashText(placeOf(session), `“${doc.fileName}”`).confirm}</p>
+        <p>{trashWords(session, `“${doc.fileName}”`).confirm}</p>
       </ConfirmModal>
       <MoveDialog
         doc={doc}

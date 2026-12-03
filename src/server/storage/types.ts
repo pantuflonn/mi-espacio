@@ -35,6 +35,10 @@ export interface StorageProvider {
   rename(id: string, name: string): Promise<void>;
   move(id: string, newParentId: string, oldParentId: string): Promise<void>;
   trash(id: string): Promise<void>;
+  /** Takes it out of the trash (Miiseik's Papelera › Restaurar). */
+  untrash(id: string): Promise<void>;
+  /** Deletes it for good, with its history (Papelera › Eliminar para siempre). A missing one is no error. */
+  remove(id: string): Promise<void>;
   setAppProperties(id: string, props: AppProps): Promise<void>;
   listChildren(parentId: string): Promise<RemoteFile[]>;
   findByAppProperty(key: string, value: string, folder: boolean): Promise<RemoteFile[]>;

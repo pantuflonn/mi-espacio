@@ -350,6 +350,9 @@ export class DeviceStore {
     return {
       id,
       name: f.name,
+      // Folders kept by the browser (online, on the person's PC) are all on Inicio: no folders inside folders there.
+      parentId: null,
+      folderCount: 0,
       hasCover: !!f.cover,
       coverVersion: f.cover?.updatedAt ?? null,
       documentCount: Object.values(m.docs).filter((d) => d.folderId === id).length,

@@ -166,6 +166,18 @@ export class DriveStorage implements StorageProvider {
     await this.call(`/drive/v3/files/${id}?fields=id`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) });
   }
 
+  async untrash(id: string): Promise<void> {
+    await this.call(`/drive/v3/files/${id}?fields=id`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trashed: false }) });
+  }
+
+  async remove(id: string): Promise<void> {
+    try {
+      await this.call(`/drive/v3/files/${id}`, { method: "DELETE" }, "none");
+    } catch (e) {
+      if (!(e instanceof HttpError && e.status === 404)) throw e;
+    }
+  }
+
   async setAppProperties(id: string, props: AppProps): Promise<void> {
     await this.call(`/drive/v3/files/${id}?fields=id`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ appProperties: props }) });
   }

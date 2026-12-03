@@ -112,7 +112,7 @@ test("local mode: no mention of Google Drive when saving or deleting", async () 
   await dialog.waitFor();
   const text = await dialog.innerText();
   assert.doesNotMatch(text, /Google Drive/);
-  assert.match(text, /esta PC/);
+  assert.match(text, /va a la papelera \(Ajustes › Papelera\)/, "0.3.7: the app's own Papelera");
   await dialog.getByRole("button", { name: "Cancelar" }).click();
   const html = await page.content();
   assert.doesNotMatch(html, /Google Drive/, "nothing on the folder page mentions Drive");

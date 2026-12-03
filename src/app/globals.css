@@ -167,6 +167,12 @@ label.field span { font-size: 13px; color: var(--fg-muted); }
 .crumbs { display: flex; gap: 8px; align-items: center; color: var(--fg-muted); margin-bottom: 8px; font-size: 14px; }
 .crumbs a { text-decoration: none; }
 .crumbs a:hover { text-decoration: underline; }
+.crumbs { flex-wrap: wrap; }
+.crumbs__step { display: inline-flex; gap: 8px; align-items: center; }
+.crumbs__step [aria-current="page"] { color: var(--fg); }
+/* «Carpetas» and «Documentos» inside a folder that has folders inside it. */
+.section__sub { font-size: 13px; font-weight: 600; color: var(--fg-muted); text-transform: none; margin: 18px 0 10px; }
+.section__sub:first-of-type { margin-top: 4px; }
 
 /* ---------- cards ---------- */
 .card { position: relative; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); min-width: 0; }
@@ -213,6 +219,7 @@ dialog.modal::backdrop { background: rgba(0,0,0,.35); }
 .toast { padding: 10px 12px; background: var(--fg); color: var(--bg); border-radius: var(--radius); display: flex; gap: 10px; align-items: flex-start; box-shadow: var(--shadow); }
 .toast--error { background: var(--danger); }
 .toast button { background: none; border: 0; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; }
+.toast .toast__action { font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; padding: 0 2px; }
 .status { font-size: 13px; color: var(--fg-muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .status__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); display: inline-block; }
 .status[data-state="saved"] .status__dot { background: var(--ok); }
@@ -270,6 +277,18 @@ dialog.modal::backdrop { background: rgba(0,0,0,.35); }
 .pin-dialog__list { margin: 0 0 10px; padding-left: 20px; color: var(--fg-muted); }
 .set-row--danger { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
 .set-row .btn { flex-shrink: 0; }
+/* Ajustes › Papelera */
+.trash-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.trash-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.trash-item__icon { flex: 0 0 40px; height: 40px; display: grid; place-items: center; border-radius: 6px; background: var(--bg-muted); color: var(--fg-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; overflow: hidden; }
+.trash-item__text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.trash-item__text strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trash-item__text small { color: var(--fg-muted); }
+.trash-item__actions { display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .trash-item { flex-wrap: wrap; }
+  .trash-item__actions { width: 100%; justify-content: flex-start; }
+}
 .accounts { list-style: none; margin: 4px 0 12px; padding: 0; display: grid; gap: 6px; }
 .accounts__item { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .accounts__item:hover:not(:disabled) { border-color: var(--brand); }

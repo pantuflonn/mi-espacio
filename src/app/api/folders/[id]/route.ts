@@ -17,6 +17,7 @@ export const PATCH = route(async (req: NextRequest, { params }: IdParams) => {
 
 export const DELETE = route(async (req: NextRequest, { params }: IdParams) => {
   const user = workspaceUser(req);
-  await deleteFolder(user, (await params).id);
-  return json({ ok: true });
+  // To the Papelera, with what is inside; `folderIds`: the folders that went (the editor lets go of their documents).
+  const folderIds = await deleteFolder(user, (await params).id);
+  return json({ ok: true, folderIds });
 });

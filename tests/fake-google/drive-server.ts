@@ -286,6 +286,11 @@ export function createFakeGoogle(token = "fake-access-token") {
           }
           return send(200, view(f));
         }
+        if (req.method === "DELETE") {
+          files.delete(f.id);
+          res.writeHead(204);
+          return res.end();
+        }
         if (req.method === "PATCH") {
           const patch = body.length ? JSON.parse(body.toString()) : {};
           if (typeof patch.name === "string") f.name = patch.name;

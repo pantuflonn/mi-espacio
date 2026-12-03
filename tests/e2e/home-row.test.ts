@@ -1,6 +1,6 @@
 /**
  * Home (local mode): the folders stay in one row and continue to the right with a scrollbar;
- * deleting the open document's folder (or the document) removes the «✎ …» link from the sidebar.
+ * deleting the open document's folder (or the document) removes the «✎ …» link from the top bar (0.3.5: no sidebar).
  *   BASE_URL=http://localhost:3456 CHROME_PATH=… node --import tsx --test --test-concurrency=1 tests/e2e/home-row.test.ts
  * Use a temporary instance (it creates and deletes folders).
  */
@@ -117,28 +117,27 @@ async function openDocAndReturn(page: Page, folderId: string, title: string) {
   await page.waitForTimeout(2500);
   await page.goBack();
   await page.waitForURL(new RegExp(`/carpeta/${folderId}`));
-  await page.locator(".sidebar .side-editing").waitFor({ timeout: 10_000 });
+  await page.locator(".topbar__editing").waitFor({ timeout: 10_000 });
 }
 
-test("deleting the open document's folder from Home removes «✎ …» from the sidebar", async () => {
+test("deleting the open document's folder from Home removes «✎ …» from the top bar", async () => {
   const folderId = await newFolder(`AAA borrar ${Date.now()}`);
   await api(`/api/folders/${folderId}/documents`, { method: "POST", body: JSON.stringify({ title: "pruebaaaa" }) });
   const page = await newPage(1280);
   await openDocAndReturn(page, folderId, "pruebaaaa");
   await page.getByRole("link", { name: "← Inicio" }).click();
   await page.waitForURL(`${BASE}/`);
-  assert.equal(await page.locator(".sidebar .side-editing").count(), 1, "precondition: the open document shows in the sidebar");
+  assert.equal(await page.locator(".topbar__editing").count(), 1, "precondition: the open document shows in the top bar");
   const card = page.locator("[data-testid=folder-card]", { hasText: "AAA borrar" });
   await card.getByRole("button", { name: /Acciones de la carpeta/ }).click();
   await page.getByRole("menuitem", { name: "Eliminar carpeta…" }).click();
-  await page.getByRole("button", { name: "Eliminar", exact: true }).click();
+  await page.getByRole("button", { name: "Mover a la papelera", exact: true }).click();
   await card.waitFor({ state: "detached" });
-  assert.equal(await page.locator(".sidebar .side-editing").count(), 0, "no «✎ …» link left");
-  assert.equal(await page.locator(".sidebar nav[aria-label=Carpetas] a", { hasText: "AAA borrar" }).count(), 0, "not in the folder list");
+  assert.equal(await page.locator(".topbar__editing").count(), 0, "no «✎ …» link left");
   await page.context().close();
 });
 
-test("deleting the open document from its folder removes «✎ …» from the sidebar", async () => {
+test("deleting the open document from its folder removes «✎ …» from the top bar", async () => {
   const folderId = await newFolder(`AAA doc ${Date.now()}`);
   await api(`/api/folders/${folderId}/documents`, { method: "POST", body: JSON.stringify({ title: "borrame" }) });
   const page = await newPage(1280);
@@ -146,8 +145,8 @@ test("deleting the open document from its folder removes «✎ …» from the si
   const card = page.locator("[data-testid=doc-card]", { hasText: "borrame" });
   await card.getByRole("button", { name: /Acciones del documento/ }).click();
   await page.getByRole("menuitem", { name: "Eliminar…" }).click();
-  await page.getByRole("button", { name: "Eliminar", exact: true }).click();
+  await page.getByRole("button", { name: "Mover a la papelera", exact: true }).click();
   await card.waitFor({ state: "detached" });
-  assert.equal(await page.locator(".sidebar .side-editing").count(), 0, "no «✎ …» link left");
+  assert.equal(await page.locator(".topbar__editing").count(), 0, "no «✎ …» link left");
   await page.context().close();
 });

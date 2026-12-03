@@ -9,7 +9,7 @@ import { HttpError } from "./http";
 import { isRealAccount, plainUser, type User } from "./session";
 import { usernameOf } from "./social";
 import { profileSetupDone } from "./profile";
-import { createFolder, ensureWorkspace, moveDocument, renameDocument, replaceFromPc, uploadDocument } from "./workspace";
+import { MAX_FOLDER_DEPTH, createFolder, ensureWorkspace, moveDocument, renameDocument, replaceFromPc, uploadDocument } from "./workspace";
 
 /**
  * «Miiseik documentos»: the documents of each account as ordinary files the person can see, open,
@@ -19,7 +19,9 @@ import { createFolder, ensureWorkspace, moveDocument, renameDocument, replaceFro
  * The app's own store (local-drive, with each document's history) stays the original; this folder
  * is kept up to date with it, both ways:
  * - Everything done in the app reaches the folder a moment later: new documents, every save,
- *   renaming, moving, new folders. Deleting in the app moves the file to the folder's `.papelera`.
+ *   renaming, moving, new folders (and folders inside folders, as folders inside folders). Deleting in
+ *   the app (it goes to the app's Papelera) moves the file or folder to the hidden `.papelera` here;
+ *   restoring it in the app puts it back where it was, and «Eliminar para siempre» deletes it.
  * - What is done in the folder reaches the app the next time it looks (opening a document, listing
  *   folders): a document edited with Word comes in as a new version (the app's history keeps the
  *   previous one); a file renamed or moved to another folder renames or moves the document; a file
@@ -137,15 +139,34 @@ export async function accountDir(user: User): Promise<string> {
   return dir;
 }
 
-/** The folder's name inside the account's folder (chosen once; renaming the folder renames it). */
-function folderDirName(userId: string, folderId: string, folderName: string): string {
+/**
+ * The folder's place inside the account's folder, as a path from there: «Facultad», or
+ * «Facultad\\Cálculos» for a folder inside another (chosen once; renaming the folder renames it).
+ * The place of a folder in the Papelera stays reserved, so restoring it puts it back there.
+ */
+function folderDirName(userId: string, folderId: string, folderName: string, depth = 0): string {
   const known = db().prepare("SELECT dir FROM pc_folders WHERE folder_id = ?").get(folderId) as { dir: string } | undefined;
   if (known) return known.dir;
+  const parent = db().prepare("SELECT p.id, p.name FROM folders f JOIN folders p ON p.id = f.parent_id WHERE f.id = ?").get(folderId) as { id: string; name: string } | undefined;
+  const parentDir = parent && depth < 12 ? folderDirName(userId, parent.id, parent.name, depth + 1) : "";
   const taken = new Set((db().prepare("SELECT dir FROM pc_folders WHERE user_id = ?").all(userId) as { dir: string }[]).map((r) => r.dir.toLowerCase()));
-  taken.add(PAPELERA);
-  const dir = unique(safeName(folderName, "Carpeta"), "", (c) => taken.has(c));
+  if (!parentDir) taken.add(PAPELERA);
+  const name = unique(safeName(folderName, "Carpeta"), "", (c) => (parentDir ? taken.has(path.join(parentDir, c).toLowerCase()) : taken.has(c)));
+  const dir = parentDir ? path.join(parentDir, name) : name;
   db().prepare("INSERT OR REPLACE INTO pc_folders (folder_id, user_id, dir) VALUES (?, ?, ?)").run(folderId, userId, dir);
   return dir;
+}
+
+const inside = (p: string, dir: string) => p.toLowerCase().startsWith(`${dir.toLowerCase()}${path.sep}`);
+
+/** A folder's place changed (renamed, or put back under another name): the same for what is inside it. */
+function movePlace(userId: string, from: string, to: string) {
+  for (const r of db().prepare("SELECT folder_id, dir FROM pc_folders WHERE user_id = ?").all(userId) as { folder_id: string; dir: string }[]) {
+    if (r.dir.toLowerCase() === from.toLowerCase() || inside(r.dir, from)) db().prepare("UPDATE pc_folders SET dir = ? WHERE folder_id = ?").run(to + r.dir.slice(from.length), r.folder_id);
+  }
+  for (const r of db().prepare("SELECT doc_id, rel_path FROM pc_copies WHERE user_id = ?").all(userId) as { doc_id: string; rel_path: string }[]) {
+    if (inside(r.rel_path, from)) db().prepare("UPDATE pc_copies SET rel_path = ? WHERE doc_id = ?").run(to + r.rel_path.slice(from.length), r.doc_id);
+  }
 }
 
 // ---------- one thing at a time per account ----------
@@ -331,8 +352,9 @@ export function pcFollowDocument(user: User, docId: string, change: "rename" | "
     const rec = copyOf(docId);
     if (!rec) return;
     const acct = await accountDir(user);
-    await toPapelera(acct, path.join(acct, rec.rel_path));
-    db().prepare("DELETE FROM pc_copies WHERE doc_id = ?").run(docId);
+    // The copy's row stays (its place is kept for when it comes back); the file waits in .papelera.
+    const put = await toPapelera(acct, path.join(acct, rec.rel_path));
+    if (put) db().prepare("INSERT OR REPLACE INTO pc_trash (kind, item_id, user_id, rel_path) VALUES ('document', ?, ?, ?)").run(docId, user.id, put);
   }).catch((e) => warn("mover a .papelera", e));
 }
 
@@ -343,26 +365,101 @@ export function pcFollowFolder(user: User, folderId: string, change: "rename" | 
     if (!known) return;
     const acct = await accountDir(user);
     if (change === "trash") {
-      await toPapelera(acct, path.join(acct, known.dir));
-      db().prepare("DELETE FROM pc_copies WHERE user_id = ? AND doc_id IN (SELECT id FROM documents WHERE folder_id = ?)").run(user.id, folderId);
-      db().prepare("DELETE FROM pc_folders WHERE folder_id = ?").run(folderId);
+      // The folder (with the ones inside it) waits in .papelera; its place and its copies' rows stay.
+      const put = await toPapelera(acct, path.join(acct, known.dir));
+      if (put) db().prepare("INSERT OR REPLACE INTO pc_trash (kind, item_id, user_id, rel_path) VALUES ('folder', ?, ?, ?)").run(folderId, user.id, put);
       return;
     }
     const f = db().prepare("SELECT name FROM folders WHERE id = ?").get(folderId) as { name: string } | undefined;
-    if (!f || safeName(f.name, "Carpeta").toLowerCase() === known.dir.replace(/ \(\d+\)$/, "").toLowerCase()) return;
+    const base = path.basename(known.dir);
+    if (!f || safeName(f.name, "Carpeta").toLowerCase() === base.replace(/ \(\d+\)$/, "").toLowerCase()) return;
+    const parentDir = path.dirname(known.dir) === "." ? "" : path.dirname(known.dir);
+    const full = (c: string) => (parentDir ? path.join(parentDir, c) : c).toLowerCase();
     const taken = new Set((db().prepare("SELECT dir FROM pc_folders WHERE user_id = ? AND folder_id != ?").all(user.id, folderId) as { dir: string }[]).map((r) => r.dir.toLowerCase()));
-    taken.add(PAPELERA);
-    const onDisk = new Set((await fs.readdir(acct).catch(() => [] as string[])).map((n) => n.toLowerCase()));
+    if (!parentDir) taken.add(PAPELERA);
+    const onDisk = new Set((await fs.readdir(path.join(acct, parentDir)).catch(() => [] as string[])).map((n) => full(n)));
     onDisk.delete(known.dir.toLowerCase());
-    const dir = unique(safeName(f.name, "Carpeta"), "", (c) => taken.has(c) || onDisk.has(c));
+    const name = unique(safeName(f.name, "Carpeta"), "", (c) => taken.has(full(c)) || onDisk.has(full(c)));
+    const dir = parentDir ? path.join(parentDir, name) : name;
     if (await exists(path.join(acct, known.dir))) await fs.rename(path.join(acct, known.dir), path.join(acct, dir));
     else await fs.mkdir(path.join(acct, dir), { recursive: true });
-    db().prepare("UPDATE pc_folders SET dir = ? WHERE folder_id = ?").run(dir, folderId);
-    const rows = db().prepare("SELECT doc_id, rel_path FROM pc_copies WHERE user_id = ?").all(user.id) as { doc_id: string; rel_path: string }[];
-    for (const r of rows) {
-      if (path.dirname(r.rel_path) === known.dir) db().prepare("UPDATE pc_copies SET rel_path = ? WHERE doc_id = ?").run(path.join(dir, path.basename(r.rel_path)), r.doc_id);
-    }
+    movePlace(user.id, known.dir, dir);
   }).catch((e) => warn(`carpeta (${change})`, e));
+}
+
+/**
+ * A document back from the app's Papelera: its file comes back from .papelera to where it was (or,
+ * if that place is taken now, the app writes it again and the one in .papelera goes if it is the same).
+ */
+export function pcRestoreDocument(user: User, docId: string) {
+  if (!pcEnabled(user)) return;
+  void queued(user.id, async () => {
+    const t = db().prepare("SELECT rel_path FROM pc_trash WHERE kind = 'document' AND item_id = ?").get(docId) as { rel_path: string } | undefined;
+    const rec = copyOf(docId);
+    const acct = await accountDir(user);
+    if (t && rec) {
+      const from = path.join(acct, t.rel_path);
+      const to = path.join(acct, rec.rel_path);
+      const st = await statOrNull(from);
+      if (st && !(await exists(to))) {
+        await fs.mkdir(path.dirname(to), { recursive: true });
+        await fs.rename(from, to);
+        saveCopy(user.id, docId, rec.rel_path, rec.version, await fs.stat(to), rec.sha);
+      } else if (st && sha(await fs.readFile(from)) === rec.sha) {
+        await fs.rm(from, { force: true });
+        db().prepare("DELETE FROM pc_copies WHERE doc_id = ?").run(docId);
+      } else {
+        db().prepare("DELETE FROM pc_copies WHERE doc_id = ?").run(docId);
+      }
+    }
+    db().prepare("DELETE FROM pc_trash WHERE kind = 'document' AND item_id = ?").run(docId);
+  })
+    .catch((e) => warn("devolver de .papelera", e))
+    .finally(() => pcCopySoon(user.id, docId, 300));
+}
+
+/**
+ * A folder back from the app's Papelera (with the folders and documents that went with it): it
+ * comes back from .papelera to its place, or next to it with another name if the place is taken.
+ */
+export function pcRestoreFolder(user: User, folderId: string, docIds: string[]) {
+  if (!pcEnabled(user)) return;
+  void queued(user.id, async () => {
+    const t = db().prepare("SELECT rel_path FROM pc_trash WHERE kind = 'folder' AND item_id = ?").get(folderId) as { rel_path: string } | undefined;
+    const known = db().prepare("SELECT dir FROM pc_folders WHERE folder_id = ?").get(folderId) as { dir: string } | undefined;
+    const acct = await accountDir(user);
+    if (t && known && (await exists(path.join(acct, t.rel_path)))) {
+      // Its folder above (if any) has its place in the PC first.
+      const parent = db().prepare("SELECT p.id, p.name FROM folders f JOIN folders p ON p.id = f.parent_id WHERE f.id = ?").get(folderId) as { id: string; name: string } | undefined;
+      const parentDir = parent ? folderDirName(user.id, parent.id, parent.name) : "";
+      let dir = known.dir;
+      if (parentDir && path.dirname(dir) !== parentDir) dir = path.join(parentDir, path.basename(dir));
+      if (await exists(path.join(acct, dir))) {
+        const onDisk = new Set((await fs.readdir(path.join(acct, parentDir)).catch(() => [] as string[])).map((n) => n.toLowerCase()));
+        const taken = new Set((db().prepare("SELECT dir FROM pc_folders WHERE user_id = ? AND folder_id != ?").all(user.id, folderId) as { dir: string }[]).map((r) => r.dir.toLowerCase()));
+        const name = unique(path.basename(dir).replace(/ \(\d+\)$/, ""), "", (c) => onDisk.has(c) || taken.has((parentDir ? path.join(parentDir, c) : c).toLowerCase()));
+        dir = parentDir ? path.join(parentDir, name) : name;
+      }
+      await fs.mkdir(path.dirname(path.join(acct, dir)), { recursive: true });
+      await fs.rename(path.join(acct, t.rel_path), path.join(acct, dir));
+      if (dir !== known.dir) movePlace(user.id, known.dir, dir);
+    }
+    db().prepare("DELETE FROM pc_trash WHERE kind = 'folder' AND item_id = ?").run(folderId);
+  })
+    .catch((e) => warn("devolver carpeta de .papelera", e))
+    .finally(() => docIds.forEach((id, i) => pcCopySoon(user.id, id, 300 + i * 100)));
+}
+
+/** «Eliminar para siempre» in the app: its file or folder in .papelera goes too. */
+export function pcForgetTrash(user: User, kind: "folder" | "document", id: string): Promise<void> {
+  const t = db().prepare("SELECT rel_path FROM pc_trash WHERE kind = ? AND item_id = ?").get(kind, id) as { rel_path: string } | undefined;
+  db().prepare("DELETE FROM pc_trash WHERE kind = ? AND item_id = ?").run(kind, id);
+  if (!t || !pcEnabled(user)) return Promise.resolve();
+  return queued(user.id, async () => {
+    const acct = await accountDir(user);
+    const p = path.join(acct, t.rel_path);
+    if (inside(p, path.join(acct, PAPELERA))) await fs.rm(p, { recursive: true, force: true });
+  }).catch((e) => warn("borrar de .papelera", e));
 }
 
 /** A new folder in the app: its folder in the PC right away (empty). */
@@ -376,8 +473,9 @@ export function pcFolderCreated(user: User, folderId: string) {
   }).catch((e) => warn("carpeta nueva", e));
 }
 
-async function toPapelera(acct: string, p: string) {
-  if (!(await exists(p))) return;
+/** Puts a file or folder aside in .papelera; returns where it went (from the account's folder), or null. */
+async function toPapelera(acct: string, p: string): Promise<string | null> {
+  if (!(await exists(p))) return null;
   const bin = path.join(acct, PAPELERA);
   await fs.mkdir(bin, { recursive: true });
   const { title, ext } = splitName(path.basename(p));
@@ -385,6 +483,7 @@ async function toPapelera(acct: string, p: string) {
   const isFile = !!(await statOrNull(p));
   const name = isFile ? unique(title, ext, (c) => names.has(c)) : unique(path.basename(p), "", (c) => names.has(c));
   await fs.rename(p, path.join(bin, name));
+  return path.join(PAPELERA, name);
 }
 
 // ---------- from the folder to the app ----------
@@ -461,33 +560,40 @@ export async function pcScan(user: User): Promise<void> {
 
 async function scan(user: User) {
   const acct = await accountDir(user);
-  const entries = await fs.readdir(acct, { withFileTypes: true });
   const mapped = new Map(
     (db().prepare("SELECT p.folder_id, p.dir FROM pc_folders p JOIN folders f ON f.id = p.folder_id WHERE p.user_id = ? AND f.deleted_at IS NULL").all(user.id) as { folder_id: string; dir: string }[]).map(
       (r) => [r.dir.toLowerCase(), r.folder_id],
     ),
   );
-  // Folders made in the PC: folders of the app.
-  for (const e of entries) {
-    if (!e.isDirectory() || ignored(e.name) || mapped.has(e.name.toLowerCase())) continue;
-    const folder = await createFolder(user, e.name);
-    db().prepare("INSERT OR REPLACE INTO pc_folders (folder_id, user_id, dir) VALUES (?, ?, ?)").run(folder.id, user.id, e.name);
-    mapped.set(e.name.toLowerCase(), folder.id);
-  }
   const copies = db()
     .prepare("SELECT c.* FROM pc_copies c JOIN documents d ON d.id = c.doc_id WHERE c.user_id = ? AND d.deleted_at IS NULL")
     .all(user.id) as unknown as CopyRow[];
   const byPath = new Map(copies.map((c) => [c.rel_path.toLowerCase(), c]));
   const found: { rel: string; dir: string; name: string; folderId: string }[] = [];
-  for (const [dirLower, folderId] of mapped) {
-    const dirName = (db().prepare("SELECT dir FROM pc_folders WHERE folder_id = ?").get(folderId) as { dir: string }).dir;
-    const files = await fs.readdir(path.join(acct, dirName), { withFileTypes: true }).catch(() => []);
-    for (const f of files) {
-      if (!f.isFile() || ignored(f.name)) continue;
-      const rel = path.join(dirName, f.name);
-      if (byPath.has(rel.toLowerCase())) continue;
-      if (!STORABLE.has(splitName(f.name).ext)) continue;
-      found.push({ rel, dir: dirLower, name: f.name, folderId });
+  // From the account's folder down: folders made in the PC become folders of the app (inside the
+  // folder they were made in), and their files are looked at.
+  const walk: { dir: string; folderId: string | null; depth: number }[] = [{ dir: "", folderId: null, depth: 0 }];
+  for (let i = 0; i < walk.length; i++) {
+    const { dir, folderId, depth } = walk[i];
+    const entries = await fs.readdir(path.join(acct, dir), { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (ignored(e.name)) continue;
+      const rel = dir ? path.join(dir, e.name) : e.name;
+      if (e.isDirectory()) {
+        let id = mapped.get(rel.toLowerCase());
+        if (!id) {
+          if (depth >= MAX_FOLDER_DEPTH) continue;
+          const folder = await createFolder(user, e.name, folderId ?? undefined);
+          db().prepare("INSERT OR REPLACE INTO pc_folders (folder_id, user_id, dir) VALUES (?, ?, ?)").run(folder.id, user.id, rel);
+          mapped.set(rel.toLowerCase(), folder.id);
+          id = folder.id;
+        }
+        walk.push({ dir: rel, folderId: id, depth: depth + 1 });
+      } else if (e.isFile() && folderId) {
+        if (byPath.has(rel.toLowerCase())) continue;
+        if (!STORABLE.has(splitName(e.name).ext)) continue;
+        found.push({ rel, dir: dir.toLowerCase(), name: e.name, folderId });
+      }
     }
   }
   const missing: CopyRow[] = [];

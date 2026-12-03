@@ -14,6 +14,7 @@ import { getConnection } from "./connections/store";
 import { pcFolderPath } from "./pc-folder";
 import { pinEnabled } from "./pin";
 import { pinAvailable } from "./pin-reset";
+import { getPreference } from "./workspace";
 
 /** The signed-in user for a server component (pages and layouts), or null. */
 export async function serverUser(): Promise<User | null> {
@@ -42,6 +43,7 @@ export function sessionDTO(user: User): SessionDTO {
     sidebarAutoHide: sidebarAutoHideOf(user),
     profileTopbarClear: profileTopbarClearOf(user),
     pinEnabled: pinEnabled(user.id),
+    trashAutoEmpty: getPreference(user, "trash.autoEmpty") === "1",
     pinAvailable: pinAvailable(),
     login: loginMode(),
     account: loginMode() === "google" || isRealAccount(user),

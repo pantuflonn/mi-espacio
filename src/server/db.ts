@@ -244,6 +244,24 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, kind, local_id)
   );
   `,
+  // 6 (0.3.7): folders inside folders (parent_id; Inicio shows only the ones without a parent) and the
+  // app's own Papelera: what went there with a folder remembers which (trashed_by), and where its
+  // copy in Documentos › Miiseik documentos was put aside (pc_trash).
+  `
+  ALTER TABLE folders ADD COLUMN parent_id TEXT REFERENCES folders(id);
+  CREATE INDEX folders_parent ON folders(user_id, parent_id, deleted_at, sort_index);
+  ALTER TABLE folders ADD COLUMN trashed_by TEXT;
+  ALTER TABLE documents ADD COLUMN trashed_by TEXT;
+  UPDATE documents SET trashed_by = folder_id
+    WHERE deleted_at IS NOT NULL AND folder_id IN (SELECT f.id FROM folders f WHERE f.deleted_at = documents.deleted_at);
+  CREATE TABLE pc_trash (
+    kind TEXT NOT NULL CHECK (kind IN ('folder', 'document')),
+    item_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    rel_path TEXT NOT NULL,
+    PRIMARY KEY (kind, item_id)
+  );
+  `,
 ];
 
 let instance: DatabaseSync | null = null;

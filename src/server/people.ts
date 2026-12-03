@@ -5,7 +5,7 @@ import { getConnection, showOnProfile } from "./connections/store";
 import { avatarContent, backgroundContent, backgroundOf, bannerContent, bannerOf, profileOf } from "./profile";
 import { isAdmin, plainUser, type User } from "./session";
 import * as social from "./social";
-import { coverContent, documentContent, getPreference, setPreference } from "./workspace";
+import { coverContent, documentContent, folderPathName, getPreference, setPreference } from "./workspace";
 import type { FollowRequestDTO, PersonDTO, PublicProfileDTO, ShelfDTO, ShelfDocDTO, ShowcaseItemDTO } from "@/shared/types";
 import { PROFILE_FILE_MAX_BYTES, megabytes } from "@/shared/limits";
 
@@ -249,6 +249,8 @@ export function shelf(viewer: User, ownerId: string): ShelfDTO {
        WHERE d.user_id = ? AND d.deleted_at IS NULL AND f.deleted_at IS NULL AND f.on_profile = 1 ORDER BY d.sort_index, d.created_at`,
     )
     .all(owner.id) as unknown as ShelfDocRow[];
+  // A folder inside another one shows with its path: «Facultad › Cálculos».
+  for (const f of folders) f.name = folderPathName(owner.id, f.id) || f.name;
   const byFolder = new Map<string, ShelfDocDTO[]>();
   for (const f of folders) byFolder.set(f.id, []);
   const names = new Map(folders.map((f) => [f.id, f.name]));
@@ -295,7 +297,7 @@ export function profileSelection(u: User): { folders: (ShelfFolderRow & { positi
     db()
       .prepare("SELECT id, name, cover_remote_id, cover_updated_at FROM folders WHERE user_id = ? AND deleted_at IS NULL AND on_profile = 1 ORDER BY sort_index, created_at")
       .all(u.id) as unknown as ShelfFolderRow[]
-  ).map((f, i) => ({ ...f, position: i }));
+  ).map((f, i) => ({ ...f, name: folderPathName(u.id, f.id) || f.name, position: i }));
   const shown = new Set(folders.map((f) => f.id));
   const docs = new Map<string, ShownDoc>();
   const cols = "d.id, d.title, d.ext, d.folder_id, d.content_version, d.content_updated_at, d.cover_remote_id, d.cover_updated_at";

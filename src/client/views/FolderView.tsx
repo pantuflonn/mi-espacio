@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { DocumentDTO, FolderDTO, SortMode } from "@/shared/types";
 import { ApiError, api, errorMessage } from "../api";
-import { DocCard } from "../components/Cards";
+import { DocCard, FolderCard, folderContents } from "../components/Cards";
 import { useEditor } from "../editor/EditorProvider";
 import { Menu } from "../components/Menu";
 import { ConfirmModal, PromptModal } from "../components/Modal";
@@ -13,32 +13,39 @@ import { useToast } from "../components/Toasts";
 import { useCoverPicker } from "../components/useCoverPicker";
 import { useSortable } from "../components/useSortable";
 import { placeOf, useWorkspace } from "../components/Workspace";
+import { trashWords, undoAction } from "../papelera";
 
 const ACCEPT = ".docx,.docm,.dotx,.dotm,.doc,.dot,.odt,.ott,.fodt,.rtf,.txt,.md,.html,.htm,.tex,.pdf";
 
-/** Inside a folder: its name, a way back to Home, and the grid of documents with their covers. */
+/**
+ * Inside a folder: where it is (Inicio › Facultad › Cálculos), the folders inside it (they show only
+ * here, never on Inicio) and its documents, with their covers.
+ */
 export function FolderView({ id }: { id: string }) {
   const router = useRouter();
   const toast = useToast();
   const { reloadFolders, session } = useWorkspace();
   const { forget } = useEditor();
-  const local = session.storageMode === "local";
   const [folder, setFolder] = useState<FolderDTO | null>(null);
+  const [subfolders, setSubfolders] = useState<FolderDTO[] | null>(null);
   const [docs, setDocs] = useState<DocumentDTO[] | null>(null);
   const [sort, setSort] = useState<SortMode>("manual");
   const [error, setError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"new" | "rename" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"new" | "newFolder" | "rename" | "delete" | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(
     async (nextSort?: SortMode) => {
       try {
-        const [f, d] = await Promise.all([
+        const q = nextSort ? `?sort=${nextSort}` : "";
+        const [f, d, sub] = await Promise.all([
           api<FolderDTO>(`/api/folders/${id}`),
-          api<{ sort: SortMode; documents: DocumentDTO[] }>(`/api/folders/${id}/documents${nextSort ? `?sort=${nextSort}` : ""}`),
+          api<{ sort: SortMode; documents: DocumentDTO[] }>(`/api/folders/${id}/documents${q}`),
+          api<{ folders: FolderDTO[] }>(`/api/folders/${id}/folders${q}`).catch(() => ({ folders: [] as FolderDTO[] })),
         ]);
         setFolder(f);
+        setSubfolders(sub.folders);
         setDocs(d.documents);
         setSort(d.sort);
         setError(null);
@@ -73,6 +80,23 @@ export function FolderView({ id }: { id: string }) {
     [docs, id, load, toast],
   );
   const sortable = useSortable((docs ?? []).map((d) => d.id), sort === "manual", reorder);
+
+  const reorderFolders = useCallback(
+    async (next: string[]) => {
+      if (!subfolders) return;
+      const byId = new Map(subfolders.map((f) => [f.id, f]));
+      setSubfolders(next.map((x) => byId.get(x)!).filter(Boolean));
+      try {
+        await api("/api/folders/reorder", { method: "POST", json: { ids: next, parentId: id } });
+      } catch (e) {
+        toast.error(`No se pudo guardar el orden: ${errorMessage(e)}`);
+        void load();
+      }
+    },
+    [subfolders, id, load, toast],
+  );
+  const folderSortable = useSortable((subfolders ?? []).map((f) => f.id), sort === "manual", reorderFolders);
+  const parentHref = folder?.parentId ? `/carpeta/${folder.parentId}` : "/";
 
   const upload = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -109,11 +133,15 @@ export function FolderView({ id }: { id: string }) {
         void upload(e.dataTransfer.files);
       }
     }}>
-      <div className="crumbs">
+      <nav className="crumbs" aria-label="Dónde estás">
         <Link href="/">← Inicio</Link>
-        <span aria-hidden="true">/</span>
-        <span>{folder?.name ?? "…"}</span>
-      </div>
+        {(folder?.path ?? [{ id, name: folder?.name ?? "…" }]).map((p, i, all) => (
+          <span key={p.id} className="crumbs__step">
+            <span aria-hidden="true">/</span>
+            {i < all.length - 1 ? <Link href={`/carpeta/${p.id}`}>{p.name}</Link> : <span aria-current="page">{p.name}</span>}
+          </span>
+        ))}
+      </nav>
       <section className="section">
         <div className="section__head">
           <h1>{folder?.name ?? "Cargando…"}</h1>
@@ -121,6 +149,7 @@ export function FolderView({ id }: { id: string }) {
             <Menu
               label="Acciones de la carpeta"
               items={[
+                { label: "Nueva carpeta adentro…", onSelect: () => setDialog("newFolder") },
                 { label: "Cambiar nombre", onSelect: () => setDialog("rename") },
                 { label: "Cambiar portada…", onSelect: () => cover.pick(`/api/folders/${id}/cover`) },
                 {
@@ -136,11 +165,14 @@ export function FolderView({ id }: { id: string }) {
             />
           )}
           <div className="section__tools">
-            <select value={sort} onChange={(e) => void load(e.target.value as SortMode)} aria-label="Ordenar documentos">
+            <select value={sort} onChange={(e) => void load(e.target.value as SortMode)} aria-label="Ordenar carpetas y documentos">
               <option value="manual">Orden propio (arrastrar)</option>
               <option value="name">Por nombre</option>
               <option value="recent">Modificados recientemente</option>
             </select>
+            <button type="button" className="btn" onClick={() => setDialog("newFolder")}>
+              Nueva carpeta
+            </button>
             <button type="button" className="btn" onClick={() => fileInput.current?.click()} disabled={!!uploading}>
               {uploading ? `Subiendo ${uploading}…` : "Subir archivo"}
             </button>
@@ -154,10 +186,29 @@ export function FolderView({ id }: { id: string }) {
           e.target.value = "";
         }} />
         {docs === null && <p>Cargando…</p>}
-        {docs?.length === 0 && (
+        {docs?.length === 0 && subfolders?.length === 0 && (
           <div className="empty">
-            Esta carpeta está vacía. Creá un documento nuevo, o subí uno (DOCX, ODT, RTF, TXT, Markdown, HTML, PDF…). También podés arrastrar archivos acá.
+            Esta carpeta está vacía. Creá un documento nuevo o una carpeta adentro, o subí un archivo (DOCX, ODT, RTF, TXT, Markdown, HTML, PDF…). También podés arrastrar
+            archivos acá.
           </div>
+        )}
+        {subfolders && subfolders.length > 0 && (
+          <>
+            <h2 className="section__sub">Carpetas</h2>
+            <div className="grid" data-testid="subfolders">
+              {subfolders.map((f) => (
+                <FolderCard
+                  key={f.id}
+                  folder={f}
+                  dragProps={folderSortable.itemProps(f.id)}
+                  onChanged={refresh}
+                  onPickCover={cover.pick}
+                  onMove={sort === "manual" ? (delta) => folderSortable.move(f.id, delta) : undefined}
+                />
+              ))}
+            </div>
+            {docs && docs.length > 0 && <h2 className="section__sub">Documentos</h2>}
+          </>
         )}
         {docs && docs.length > 0 && (
           <div className="grid">
@@ -188,6 +239,17 @@ export function FolderView({ id }: { id: string }) {
         }}
       />
       <PromptModal
+        open={dialog === "newFolder"}
+        title={`Nueva carpeta en “${folder?.name ?? ""}”`}
+        label="Nombre de la carpeta (aparece solo adentro de esta, no en el Inicio)"
+        confirmText="Crear"
+        onClose={() => setDialog(null)}
+        onConfirm={async (name) => {
+          await api(`/api/folders`, { method: "POST", json: { name, parentId: id } });
+          void load();
+        }}
+      />
+      <PromptModal
         open={dialog === "rename"}
         title="Cambiar nombre de la carpeta"
         label="Nombre"
@@ -202,24 +264,26 @@ export function FolderView({ id }: { id: string }) {
       <ConfirmModal
         open={dialog === "delete"}
         title="Eliminar carpeta"
-        confirmText={local ? "Eliminar" : "Mover a la papelera"}
+        confirmText={trashWords(session, "").button}
         danger
         onClose={() => setDialog(null)}
         onConfirm={async () => {
-          forget({ folderId: id });
-          await api(`/api/folders/${id}`, { method: "DELETE" });
+          const r = await api<{ folderIds?: string[] }>(`/api/folders/${id}`, { method: "DELETE" });
+          for (const f of r.folderIds ?? [id]) forget({ folderId: f });
           await reloadFolders();
-          toast.info(local ? "La carpeta se eliminó" : placeOf(session) === "device" ? "La carpeta se movió a la papelera de tu carpeta" : "La carpeta se movió a la papelera de Google Drive");
-          router.push("/");
+          const name = folder?.name ?? "La carpeta";
+          const undo =
+            placeOf(session) === "device"
+              ? undefined
+              : undoAction("folder", id, () => {
+                  void reloadFolders();
+                  router.push(`/carpeta/${id}`);
+                }, toast.error);
+          toast.info(`“${name}” ${trashWords(session, "").done}`, undo);
+          router.push(parentHref);
         }}
       >
-        <p>
-          {local
-            ? `La carpeta “${folder?.name}” y sus documentos se eliminan de la app. En esta PC no hay papelera: no se pueden recuperar desde la app.`
-            : placeOf(session) === "device"
-              ? `La carpeta “${folder?.name}” y sus documentos van a la papelera de tu carpeta de Mi espacio, en tu PC (.mi-espacio › papelera), de donde los podés recuperar.`
-              : `La carpeta “${folder?.name}” y sus documentos van a la papelera de Google Drive (se pueden recuperar durante 30 días).`}
-        </p>
+        <p>{trashWords(session, `La carpeta “${folder?.name}”, con todo lo que tiene adentro${folder ? ` (${folderContents(folder)})` : ""},`).confirm}</p>
       </ConfirmModal>
     </div>
   );

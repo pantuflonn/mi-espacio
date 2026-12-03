@@ -11,7 +11,7 @@ import { usePathname, useSearchParams } from "next/navigation";
  */
 export const SETTINGS_PARAM = "ajustes";
 
-export type SettingsSection = "cuenta" | "privacidad" | "seguridad" | "apariencia" | "documentos" | "conexiones" | "administracion";
+export type SettingsSection = "cuenta" | "privacidad" | "seguridad" | "apariencia" | "documentos" | "papelera" | "conexiones" | "administracion";
 
 /** What only makes sense while Ajustes is open (the result of connecting a service): goes away with it. */
 export const SETTINGS_TRANSIENT = [SETTINGS_PARAM, "conectado", "error", "social_error"];

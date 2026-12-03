@@ -5,11 +5,43 @@ export type SortMode = "manual" | "name" | "recent";
 export interface FolderDTO {
   id: string;
   name: string;
+  /** The folder it is inside (null: it is on Inicio). */
+  parentId: string | null;
   hasCover: boolean;
   coverVersion: number | null;
+  /** Its own documents (not those of the folders inside it). */
   documentCount: number;
+  /** Folders right inside it. */
+  folderCount: number;
   createdAt: number;
   updatedAt: number;
+  /** From Inicio down to it (only when one folder is asked for). */
+  path?: { id: string; name: string }[];
+  /** «Facultad › Cálculos» (one folder, all folders, search). */
+  pathName?: string;
+}
+
+/** What is in Ajustes › Papelera: a folder (with what went with it) or a document. */
+export interface TrashItemDTO {
+  kind: "folder" | "document";
+  id: string;
+  name: string;
+  ext?: string;
+  /** Where it was: «Facultad › Cálculos», or null for a folder that was on Inicio. */
+  place: string | null;
+  deletedAt: number;
+  /** With «Vaciar sola» on: when it goes for good. */
+  expiresAt: number | null;
+  /** A folder: what went with it. */
+  documents?: number;
+  folders?: number;
+}
+
+export interface TrashDTO {
+  items: TrashItemDTO[];
+  /** «Vaciar sola»: what is older than `days` goes for good (off until turned on). */
+  autoEmpty: boolean;
+  days: number;
 }
 
 export interface DocumentDTO {
@@ -239,6 +271,8 @@ export interface SessionDTO {
   profileTopbarClear: boolean;
   /** Ajustes › Seguridad › PIN: asked when the app opens and before the important changes. */
   pinEnabled: boolean;
+  /** Ajustes › Papelera › «Vaciar sola» (what is there more than 7 days goes for good). */
+  trashAutoEmpty: boolean;
   /** Whether the PIN can be turned on here (it needs the Google account to get back in if forgotten). */
   pinAvailable: boolean;
   /** google: people sign in with Google; none: local mode, the app opens for this PC's user. */

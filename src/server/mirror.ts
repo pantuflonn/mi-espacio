@@ -6,7 +6,7 @@ import { plainUser, type User } from "./session";
 import { DriveStorage } from "./storage/drive";
 import type { StorageProvider } from "./storage/types";
 import { ensureWorkspace, serialized } from "./workspace";
-import { pcCopySoon, pcFollowDocument, pcFollowFolder } from "./pc-folder";
+import { pcCopySoon, pcFollowDocument, pcFollowFolder, pcRestoreDocument, pcRestoreFolder } from "./pc-folder";
 import { publishIfShown, publishSoonIfAny } from "./cloud/publish";
 import type { DocStorageDTO, StorageChoice } from "@/shared/types";
 
@@ -112,9 +112,9 @@ async function mirrorRoot(user: User, drive: StorageProvider): Promise<string> {
 const folderPending = new Map<string, Promise<string>>();
 
 /** The Drive folder that holds the copies of a folder's documents. */
-async function mirrorFolder(user: User, drive: StorageProvider, folderId: string): Promise<string> {
-  const f = db().prepare("SELECT id, name, drive_id, sort_index FROM folders WHERE id = ? AND user_id = ?").get(folderId, user.id) as
-    | { id: string; name: string; drive_id: string | null; sort_index: number }
+async function mirrorFolder(user: User, drive: StorageProvider, folderId: string, depth = 0): Promise<string> {
+  const f = db().prepare("SELECT id, name, drive_id, sort_index, parent_id FROM folders WHERE id = ? AND user_id = ?").get(folderId, user.id) as
+    | { id: string; name: string; drive_id: string | null; sort_index: number; parent_id: string | null }
     | undefined;
   if (!f) throw new HttpError(404, "not_found", "La carpeta no existe");
   if (f.drive_id) {
@@ -124,7 +124,8 @@ async function mirrorFolder(user: User, drive: StorageProvider, folderId: string
   const pending = folderPending.get(f.id);
   if (pending) return pending;
   const p = (async () => {
-    const rootId = await mirrorRoot(user, drive);
+    // A folder inside another goes inside that one's copy, as in the app.
+    const rootId = f.parent_id && depth < 12 ? await mirrorFolder(user, drive, f.parent_id, depth + 1) : await mirrorRoot(user, drive);
     const existing = (await drive.findByAppProperty("wsId", f.id, true)).find((x) => !x.trashed && x.parents.includes(rootId));
     const folder = existing ?? (await drive.createFolder(f.name, rootId, { wsRole: "folder", wsId: f.id, wsSort: String(f.sort_index) }));
     db().prepare("UPDATE folders SET drive_id = ? WHERE id = ?").run(folder.id, f.id);
@@ -345,15 +346,17 @@ function later(label: string, work: () => Promise<unknown>) {
   work().catch((e) => console.warn(`[mirror] ${label}:`, e instanceof Error ? e.message : e));
 }
 
-/** After a rename, a move or a delete here, the same in Drive (a copy only; the PC stays the original). */
-export function followDocument(user: User, docId: string, change: "rename" | "move" | "trash") {
-  pcFollowDocument(user, docId, change);
+/** After a rename, a move, a delete or a restore here, the same in Drive (a copy only; the PC stays the original). */
+export function followDocument(user: User, docId: string, change: "rename" | "move" | "trash" | "restore") {
+  if (change === "restore") pcRestoreDocument(user, docId);
+  else pcFollowDocument(user, docId, change);
   publishSoonIfAny(user.id);
   if (!isLocalFirst() || !grantInfo(user.id, "drive").connected) return;
   const r = db().prepare("SELECT * FROM documents WHERE id = ? AND user_id = ?").get(docId, user.id) as MirrorRow | undefined;
   if (!r?.drive_id || r.storage_choice === "drive") return;
   const drive = driveStorage(user.id);
   if (change === "trash") return later("trash copy", () => drive.trash(r.drive_id!));
+  if (change === "restore") return later("restore copy", () => drive.untrash(r.drive_id!));
   if (change === "rename") return later("rename copy", () => drive.rename(r.drive_id!, `${r.title}.${r.ext}`));
   later("move copy", async () => {
     const meta = await drive.getMeta(r.drive_id!);
@@ -362,14 +365,15 @@ export function followDocument(user: User, docId: string, change: "rename" | "mo
   });
 }
 
-export function followFolder(user: User, folderId: string, change: "rename" | "trash") {
-  pcFollowFolder(user, folderId, change);
+export function followFolder(user: User, folderId: string, change: "rename" | "trash" | "restore", restoredDocs: string[] = []) {
+  if (change === "restore") pcRestoreFolder(user, folderId, restoredDocs);
+  else pcFollowFolder(user, folderId, change);
   publishSoonIfAny(user.id);
   if (!isLocalFirst() || !grantInfo(user.id, "drive").connected) return;
   const f = db().prepare("SELECT name, drive_id FROM folders WHERE id = ? AND user_id = ?").get(folderId, user.id) as { name: string; drive_id: string | null } | undefined;
   if (!f?.drive_id) return;
   const drive = driveStorage(user.id);
-  later(`${change} folder copy`, () => (change === "trash" ? drive.trash(f.drive_id!) : drive.rename(f.drive_id!, f.name)));
+  later(`${change} folder copy`, () => (change === "trash" ? drive.trash(f.drive_id!) : change === "restore" ? drive.untrash(f.drive_id!) : drive.rename(f.drive_id!, f.name)));
 }
 
 /** Where a document kept only in Drive is read and saved. */
