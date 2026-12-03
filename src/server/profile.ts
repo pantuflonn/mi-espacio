@@ -78,6 +78,17 @@ export function setSidebarAutoHide(user: User, raw: unknown): boolean {
   return raw;
 }
 
+/** Ajustes › Apariencia › «Barra superior transparente en el perfil»: on the profile pages the background covers the top bar too. */
+export function profileTopbarClearOf(user: User): boolean {
+  return getPreference(user, "ui.topbarClear") === "on";
+}
+
+export function setProfileTopbarClear(user: User, raw: unknown): boolean {
+  if (typeof raw !== "boolean") throw badRequest("Valor inválido para la barra superior");
+  setPreference(user, "ui.topbarClear", raw ? "on" : "off");
+  return raw;
+}
+
 /** Keeps an image of the profile (photo or banner) in the account's storage, replacing the earlier one. */
 async function storeImage(user: User, key: "avatar" | LookPart, fileBase: string, bytes: Buffer, mime: string) {
   const ws = await ensureWorkspace(user);

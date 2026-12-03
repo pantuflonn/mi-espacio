@@ -64,7 +64,8 @@ export class WordCraftReader {
   private checking = false;
   /** The page is changing WordCraft's comments itself: the watch waits. */
   private busy = 0;
-  private watch: ReturnType<typeof setInterval> | null = null;
+  private watch: ReturnType<typeof setTimeout> | null = null;
+  private stopKeys: (() => void) | null = null;
   /** Files WordCraft handed over (Ctrl+S, export…): thrown away; counted for the tests. */
   discardedSaves = 0;
   /** A comment started with WordCraft's own command (Ctrl+Alt+M, the context menu): its fragment. */
@@ -99,8 +100,10 @@ export class WordCraftReader {
 
   dispose() {
     window.removeEventListener("message", this.listener);
-    if (this.watch) clearInterval(this.watch);
+    if (this.watch) clearTimeout(this.watch);
     this.watch = null;
+    this.stopKeys?.();
+    this.stopKeys = null;
     this.prepared = false;
   }
 
@@ -154,8 +157,7 @@ export class WordCraftReader {
     // another one here, so it is closed.
     await this.run("ui.closeDialog").catch(() => undefined);
     this.prepared = true;
-    // WordCraft says "unsaved changes" once and not again, so its own comments are looked for regularly.
-    this.watch = setInterval(() => void this.checkNativeComments(), 1500);
+    this.watchKeys();
     // The document's other fonts that this PC has (Calibri, Arial…), so it reads as its owner wrote it.
     void this.fonts.load();
     return { unplaced };
@@ -176,6 +178,33 @@ export class WordCraftReader {
       }
     };
     for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "contextmenu"]) win.addEventListener(type, stop, true);
+  }
+
+  /**
+   * WordCraft's own comments (Ctrl+Alt+M) are looked for a moment after a key is let go, not on a
+   * timer: every command WordCraft runs takes the page back to the caret, and the caret stays at
+   * the start while someone scrolls with the mouse, so a check every 1.5 s threw the reader back to
+   * the first page (2-dic). With the right-click menu and the ribbon out of reach, the keyboard is
+   * the only way to start one.
+   */
+  private watchKeys() {
+    const win = this.iframe.contentWindow;
+    if (!win) return;
+    const onKey = () => {
+      if (this.watch) clearTimeout(this.watch);
+      this.watch = setTimeout(() => {
+        this.watch = null;
+        void this.checkNativeComments();
+      }, 400);
+    };
+    win.addEventListener("keyup", onKey, true);
+    this.stopKeys = () => {
+      try {
+        win.removeEventListener("keyup", onKey, true);
+      } catch {
+        /* the iframe is gone */
+      }
+    };
   }
 
   /** The active document's id, title and path (to know when the one sent has opened). */

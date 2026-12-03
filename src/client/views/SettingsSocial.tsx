@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { SettingsLink } from "../settingsNav";
 import { APP_NAME } from "@/shared/brand";
 import type { PersonDTO, ReportDTO, SuspendedDTO } from "@/shared/types";
 import { api, errorMessage, formatDate } from "../api";
@@ -162,7 +163,7 @@ export function AdminSection() {
             </button>
           ) : (
             <p className="settings__note">
-              Para activarlo, primero cargá las claves de Google en <Link href="/conexiones">Conexiones</Link> (Google Drive › Configurar).
+              Para activarlo, primero cargá las claves de Google en <SettingsLink section="conexiones">Conexiones</SettingsLink> (Google Drive › Configurar).
             </p>
           )}
         </SettingsGroup>
@@ -270,7 +271,7 @@ export function AdminSection() {
 
       <SettingsGroup title="Servicios de la app">
         <p className="settings__note">
-          Las claves de Google y Discord se cargan desde <Link href="/conexiones">Conexiones</Link> › Configurar (solo vos, desde esta PC). Cada persona conecta
+          Las claves de Google y Discord se cargan desde <SettingsLink section="conexiones">Conexiones</SettingsLink> › Configurar (solo vos, desde esta PC). Cada persona conecta
           sus propias cuentas de Steam y Discord a su perfil.
         </p>
       </SettingsGroup>

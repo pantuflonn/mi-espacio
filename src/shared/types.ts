@@ -235,6 +235,8 @@ export interface SessionDTO {
   theme: ThemePref;
   /** The sidebar stays hidden at the left edge and slides in when the mouse reaches it (like the Windows taskbar). */
   sidebarAutoHide: boolean;
+  /** On the profile pages the top bar is transparent and the profile's background covers it too. */
+  profileTopbarClear: boolean;
   /** google: people sign in with Google; none: local mode, the app opens for this PC's user. */
   login: "google" | "none";
   /**

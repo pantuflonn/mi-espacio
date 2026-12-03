@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { APP_NAME } from "@/shared/brand";
-import type { ConnectionDTO } from "@/shared/types";
+import type { SessionDTO } from "@/shared/types";
 import { api, errorMessage, formatDate } from "../api";
-import { SidebarChoice } from "../components/SidebarChoice";
 import { ThemeChoice } from "../components/ThemeChoice";
+import { TopbarChoice } from "../components/TopbarChoice";
 import { useToast } from "../components/Toasts";
 import { useWorkspace } from "../components/Workspace";
+import { SettingsLink, type SettingsSection } from "../settingsNav";
+import { ConnectionsView } from "./ConnectionsView";
 import { SettingsGroup, SettingsPanel } from "./SettingsPanel";
 import { AdminSection, PrivacySection } from "./SettingsSocial";
 import { SocialAccountGroup } from "./SocialAccount";
@@ -31,228 +33,392 @@ interface SessionRow {
   current: boolean;
 }
 
-const STATE_TEXT: Record<ConnectionDTO["state"], string> = {
-  connected: "Conectado",
-  disconnected: "No conectado",
-  error: "Volver a conectar",
-  unconfigured: "Falta configurar",
-  soon: "Próximamente",
+/** Thin line icons, in the text's color (like the rest of the app: no colored icons). */
+const ICONS: Record<SettingsSection, ReactNode> = {
+  cuenta: (
+    <>
+      <circle cx="8" cy="5.5" r="2.8" />
+      <path d="M2.8 14c.6-2.8 2.7-4.4 5.2-4.4s4.6 1.6 5.2 4.4" />
+    </>
+  ),
+  privacidad: (
+    <>
+      <path d="M8 1.8 13 3.6v4c0 3.2-2.1 5.6-5 6.6-2.9-1-5-3.4-5-6.6v-4Z" />
+      <path d="M5.8 8.1 7.3 9.6l2.9-3" />
+    </>
+  ),
+  seguridad: (
+    <>
+      <rect x="3.2" y="7" width="9.6" height="7" rx="1.4" />
+      <path d="M5.4 7V5a2.6 2.6 0 0 1 5.2 0v2" />
+    </>
+  ),
+  apariencia: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 2a6 6 0 0 0 0 12Z" fill="currentColor" stroke="none" />
+    </>
+  ),
+  documentos: (
+    <>
+      <path d="M4 1.8h5l3 3v9.4H4Z" />
+      <path d="M9 1.8v3h3M6 8.5h4M6 11h4" />
+    </>
+  ),
+  conexiones: (
+    <>
+      <path d="M6.6 9.4a2.6 2.6 0 0 0 3.7 0l2.1-2.1a2.6 2.6 0 0 0-3.7-3.7l-.6.6" />
+      <path d="M9.4 6.6a2.6 2.6 0 0 0-3.7 0L3.6 8.7a2.6 2.6 0 0 0 3.7 3.7l.6-.6" />
+    </>
+  ),
+  administracion: (
+    <>
+      <circle cx="8" cy="8" r="2.2" />
+      <path d="M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M3.5 12.5l1.4-1.4M11.1 4.9l1.4-1.4" />
+    </>
+  ),
 };
 
+interface SectionDef {
+  id: SettingsSection;
+  label: string;
+  /** Words people may look for (Buscar), besides the name. */
+  words: string;
+  /** Sections of a group go together in the menu, with a line between groups. */
+  group: number;
+  show(session: SessionDTO): boolean;
+}
+
+const SECTIONS: SectionDef[] = [
+  { id: "cuenta", label: "Cuenta", words: "perfil nombre correo email foto google inicio de sesion cambiar cuenta creada", group: 1, show: () => true },
+  { id: "privacidad", label: "Privacidad", words: "perfil publico privado bloqueos bloqueados seguidores solicitudes quien ve", group: 1, show: (s) => s.account },
+  { id: "seguridad", label: "Seguridad", words: "sesiones cerrar sesion dispositivos", group: 1, show: () => true },
+  { id: "apariencia", label: "Apariencia", words: "tema claro oscuro sistema barra superior transparente perfil fondo", group: 2, show: () => true },
+  { id: "documentos", label: "Documentos", words: "guardar donde se guardan drive carpeta pc explorador firma editor", group: 2, show: () => true },
+  { id: "conexiones", label: "Conexiones", words: "servicios google drive gmail discord steam microsoft permisos conectar desconectar revocar", group: 3, show: () => true },
+  { id: "administracion", label: "Administración", words: "admin reportes moderacion suspender cuentas", group: 4, show: (s) => s.isAdmin },
+];
+
+const plain = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
 /**
- * Ajustes: everything about the account and how the app works, in blocks, from the most personal
- * to the administrator's: Cuenta, Apariencia, Documentos, Privacidad, Seguridad, Servicios
- * conectados and Administración. The profile page keeps only what others see: photo, name, bio
- * and linked accounts.
+ * Ajustes, as a window over the page you are on (like Claude's): the sections on the left (Cuenta,
+ * Privacidad, Seguridad, Apariencia, Documentos, Conexiones, Administración) and the chosen one on
+ * the right. Closes with ×, Escape or a click outside. What others see on the profile (photo, name,
+ * bio) is changed from the profile itself.
  */
-export function SettingsView() {
+export function SettingsDialog({ section, onSection, onClose }: { section: string; onSection: (s: SettingsSection) => void; onClose: () => void }) {
+  const { session } = useWorkspace();
+  const [query, setQuery] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const available = SECTIONS.filter((s) => s.show(session));
+  const current = available.find((s) => s.id === section) ?? available[0];
+  const q = plain(query.trim());
+  const listed = q ? available.filter((s) => plain(`${s.label} ${s.words}`).includes(q)) : available;
+
+  // Escape closes it, unless a window of a section (a confirmation, Configurar…) is open on top.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  // The keyboard starts inside the window, and goes back where it was when it closes.
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    return () => before?.focus?.();
+  }, []);
+  useEffect(() => {
+    content.current?.scrollTo({ top: 0 });
+  }, [current.id]);
+
+  let lastGroup = 0;
+  return (
+    <div
+      className="set-dialog"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="set-dialog__box" role="dialog" aria-modal="true" aria-labelledby="ajustes-titulo" ref={box} tabIndex={-1} data-testid="ajustes">
+        <header className="set-dialog__head">
+          <h1 id="ajustes-titulo">Ajustes</h1>
+          <button type="button" className="set-dialog__close" aria-label="Cerrar Ajustes" title="Cerrar (Esc)" onClick={onClose}>
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+            </svg>
+          </button>
+        </header>
+        <div className="set-dialog__body">
+          <nav className="set-nav" aria-label="Secciones de Ajustes">
+            <label className="set-nav__search">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.6" />
+                <path d="m10.4 10.4 3.6 3.6" />
+              </svg>
+              <span className="visually-hidden">Buscar en Ajustes</span>
+              <input
+                type="search"
+                placeholder="Buscar"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && listed[0]) onSection(listed[0].id);
+                  if (e.key === "Escape" && query) {
+                    e.preventDefault();
+                    setQuery("");
+                  }
+                }}
+              />
+            </label>
+            {listed.length === 0 && <p className="set-nav__none">Nada con «{query.trim()}»</p>}
+            {listed.map((s) => {
+              const sep = !q && lastGroup !== 0 && s.group !== lastGroup;
+              lastGroup = s.group;
+              return (
+                <div key={s.id} className={sep ? "set-nav__item set-nav__item--sep" : "set-nav__item"}>
+                  <button type="button" aria-current={s.id === current.id ? "page" : undefined} onClick={() => onSection(s.id)}>
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                      {ICONS[s.id]}
+                    </svg>
+                    <span>{s.label}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </nav>
+          <div className="set-dialog__content" ref={content}>
+            <SectionBody section={current.id} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SectionBody({ section }: { section: SettingsSection }) {
+  switch (section) {
+    case "cuenta":
+      return <AccountSection />;
+    case "privacidad":
+      return <PrivacySection />;
+    case "seguridad":
+      return <SecuritySection />;
+    case "apariencia":
+      return <AppearanceSection />;
+    case "documentos":
+      return <DocumentsSection />;
+    case "conexiones":
+      return (
+        <SettingsPanel id="conexiones" title="Conexiones">
+          <ConnectionsView embedded />
+        </SettingsPanel>
+      );
+    case "administracion":
+      return <AdminSection />;
+  }
+}
+
+function AccountSection() {
   const { session } = useWorkspace();
   const toast = useToast();
   const [account, setAccount] = useState<AccountInfo | null>(null);
-  const [sessions, setSessions] = useState<SessionRow[] | null>(null);
-  const [connections, setConnections] = useState<ConnectionDTO[] | null>(null);
+  useEffect(() => {
+    api<AccountInfo>("/api/account").then(setAccount).catch((e) => toast.error(errorMessage(e)));
+  }, [toast]);
+  const signedIn = session.login === "google";
+  // The desktop app opens directly with the PC's account: no sign-in, but it is the person's account.
+  const hasAccount = session.account;
+  const providers = account?.identities.length ? account.identities.map((i) => (i.provider === "google" ? "Google" : i.provider)).join(", ") : "Google";
+  return (
+    <SettingsPanel
+      id="cuenta"
+      title="Cuenta"
+      intro={
+        <>
+          Tus datos y cómo entrás a {APP_NAME}. Lo que ven los demás (foto, nombre y bio) se cambia desde tu <Link href="/perfil">Perfil</Link>.
+        </>
+      }
+    >
+      <SettingsGroup>
+        <dl className="facts">
+          <div>
+            <dt>Nombre</dt>
+            <dd>{session.profile.displayName}</dd>
+          </div>
+          <div>
+            <dt>Correo electrónico</dt>
+            <dd>{account?.email ?? (hasAccount ? session.user.email : "— (sin cuenta: la app se usa solo en esta PC)")}</dd>
+          </div>
+          <div>
+            <dt>Foto</dt>
+            <dd>{session.profile.hasOwnAvatar ? "foto propia" : session.profile.avatarUrl ? "foto de la cuenta de Google" : "iniciales (sin foto)"}</dd>
+          </div>
+          <div>
+            <dt>Inicio de sesión</dt>
+            <dd>{!hasAccount ? "ninguno (se abre directo en esta PC)" : signedIn ? providers : `${providers} · se abre directo en esta PC`}</dd>
+          </div>
+          <div>
+            <dt>Cuenta creada</dt>
+            <dd>{account ? formatDate(account.createdAt) : "…"}</dd>
+          </div>
+          {account?.lastLoginAt && (
+            <div>
+              <dt>Último inicio de sesión</dt>
+              <dd>{formatDate(account.lastLoginAt)}</dd>
+            </div>
+          )}
+        </dl>
+      </SettingsGroup>
+      <SocialAccountGroup />
+    </SettingsPanel>
+  );
+}
 
+function AppearanceSection() {
+  return (
+    <SettingsPanel id="apariencia" title="Apariencia" intro="Cómo se ve la app. Los cambios se aplican al instante.">
+      <SettingsGroup>
+        <ThemeChoice />
+        <p className="settings__note">El editor de documentos usa el mismo tema.</p>
+      </SettingsGroup>
+      <SettingsGroup title="Perfil">
+        <TopbarChoice />
+      </SettingsGroup>
+    </SettingsPanel>
+  );
+}
+
+function DocumentsSection() {
+  const { session } = useWorkspace();
+  const toast = useToast();
+  const [driveOn, setDriveOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    api<{ id: string; state: string }[]>("/api/connections")
+      .then((l) => setDriveOn(l.find((c) => c.id === "google-drive")?.state === "connected"))
+      .catch(() => setDriveOn(false));
+  }, []);
+  const local = session.storageMode === "local";
+  return (
+    <SettingsPanel id="documentos" title="Documentos" intro="Dónde se guarda lo que escribís y con qué nombre se firma.">
+      <SettingsGroup title="Dónde se guardan">
+        {local ? (
+          <p className="settings__note">
+            Tus documentos se guardan en <strong>{session.driveSaveAll ? "esta PC y en Google Drive" : "esta PC"}</strong>.{" "}
+            {driveOn
+              ? "Podés elegir por documento (menú ⋯ › «Dónde se guarda…») o guardar todos también en Drive desde "
+              : "Para guardar también en Google Drive, conectalo en "}
+            <SettingsLink section="conexiones">Conexiones</SettingsLink>.
+          </p>
+        ) : session.storageWhere === "device" ? (
+          <p className="settings__note">
+            Tus documentos se guardan en <strong>esta PC</strong>, en la carpeta que elegiste, como archivos comunes: solo los ves desde esta computadora. La página guarda solo copias de lo que
+            mostrás en tu perfil.
+          </p>
+        ) : (
+          <p className="settings__note">Tus documentos se guardan en tu Google Drive, en la carpeta «Mi Espacio de Trabajo».</p>
+        )}
+      </SettingsGroup>
+      {session.pcFolder && (
+        <SettingsGroup title="Carpeta en tu PC">
+          <p className="settings__note">
+            Todos tus documentos también están como archivos comunes en <strong>{session.pcFolder}</strong>, una carpeta por cada carpeta de la app: los podés
+            buscar, abrir con Word o copiar desde el Explorador. Lo que cambies ahí aparece en la app, y lo que borres en la app va a la carpeta «.papelera» de ahí.
+          </p>
+          <button type="button" className="btn btn--small" onClick={() => void api("/api/carpeta-pc", { method: "POST" }).catch((e) => toast.error(errorMessage(e)))}>
+            Abrir carpeta
+          </button>
+        </SettingsGroup>
+      )}
+      <SettingsGroup title="Firma en el editor">
+        <p className="settings__note">Tu nombre ({session.profile.displayName}) es el que firma los comentarios y cambios en el editor.</p>
+      </SettingsGroup>
+    </SettingsPanel>
+  );
+}
+
+function SecuritySection() {
+  const { session } = useWorkspace();
+  const toast = useToast();
+  const [sessions, setSessions] = useState<SessionRow[] | null>(null);
   const loadSessions = useCallback(async () => {
     const r = await api<{ login: string; sessions: SessionRow[] }>("/api/sessions");
     setSessions(r.sessions);
   }, []);
   useEffect(() => {
-    api<AccountInfo>("/api/account").then(setAccount).catch((e) => toast.error(errorMessage(e)));
-    api<ConnectionDTO[]>("/api/connections").then(setConnections).catch(() => setConnections([]));
     loadSessions().catch(() => setSessions([]));
-  }, [loadSessions, toast]);
-
+  }, [loadSessions]);
   const signedIn = session.login === "google";
-  // The desktop app opens directly with the PC's account: no sign-in, but it is the person's account.
   const hasAccount = session.account;
-  const local = session.storageMode === "local";
-  const drive = connections?.find((c) => c.id === "google-drive");
-  const providers = account?.identities.length ? account.identities.map((i) => (i.provider === "google" ? "Google" : i.provider)).join(", ") : "Google";
-
   return (
-    <div className="page settings">
-      <h1>Ajustes</h1>
-      <p className="page__intro">
-        Tu cuenta y cómo funciona la app. Lo que ven los demás (foto, nombre y bio) se cambia desde tu <Link href="/perfil">Perfil</Link>.
-      </p>
-
-      <SettingsPanel id="cuenta" title="Cuenta" intro={`Tus datos y cómo entrás a ${APP_NAME}.`}>
-        <SettingsGroup>
-          <dl className="facts">
-            <div>
-              <dt>Nombre</dt>
-              <dd>{session.profile.displayName}</dd>
-            </div>
-            <div>
-              <dt>Correo electrónico</dt>
-              <dd>{account?.email ?? (hasAccount ? session.user.email : "— (sin cuenta: la app se usa solo en esta PC)")}</dd>
-            </div>
-            <div>
-              <dt>Foto</dt>
-              <dd>{session.profile.hasOwnAvatar ? "foto propia" : session.profile.avatarUrl ? "foto de la cuenta de Google" : "iniciales (sin foto)"}</dd>
-            </div>
-            <div>
-              <dt>Inicio de sesión</dt>
-              <dd>{!hasAccount ? "ninguno (se abre directo en esta PC)" : signedIn ? providers : `${providers} · se abre directo en esta PC`}</dd>
-            </div>
-            <div>
-              <dt>Cuenta creada</dt>
-              <dd>{account ? formatDate(account.createdAt) : "…"}</dd>
-            </div>
-            {account?.lastLoginAt && (
-              <div>
-                <dt>Último inicio de sesión</dt>
-                <dd>{formatDate(account.lastLoginAt)}</dd>
-              </div>
+    <SettingsPanel id="seguridad" title="Seguridad" intro={signedIn ? "Dónde tenés la sesión abierta." : "Quién puede abrir la app."}>
+      <SettingsGroup title="Sesiones">
+        {!signedIn ? (
+          <p className="settings__note">
+            {hasAccount
+              ? "La app se abre directamente con tu cuenta en esta PC, sin pedir que inicies sesión, y solo acepta conexiones de esta misma computadora."
+              : "Sin inicio de sesión: la app se abre directamente en esta PC y solo acepta conexiones de esta misma computadora."}
+          </p>
+        ) : (
+          <>
+            {!sessions && <p>Cargando…</p>}
+            {sessions && (
+              <ul className="list">
+                {sessions.map((s) => (
+                  <li key={s.id}>
+                    <span className="grow">
+                      {s.device}
+                      {s.current ? " · esta sesión" : ""}
+                      <small> · inició {formatDate(s.createdAt)} · última actividad {formatDate(s.lastSeenAt)}</small>
+                    </span>
+                    {!s.current && (
+                      <button
+                        type="button"
+                        className="btn btn--small"
+                        onClick={async () => {
+                          await api(`/api/sessions/${s.id}`, { method: "DELETE" }).catch((e) => toast.error(errorMessage(e)));
+                          await loadSessions();
+                        }}
+                      >
+                        Cerrar
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
-          </dl>
-        </SettingsGroup>
-        <SocialAccountGroup />
-      </SettingsPanel>
-
-      <SettingsPanel id="apariencia" title="Apariencia" intro="Cómo se ve la app. Los cambios se aplican al instante.">
-        <SettingsGroup>
-          <ThemeChoice />
-          <p className="settings__note">El editor de documentos usa el mismo tema.</p>
-        </SettingsGroup>
-        <SettingsGroup>
-          <SidebarChoice />
-          <p className="settings__note">Con «Se oculta sola», la barra deja una franja fina en el borde izquierdo: llevá el mouse ahí y aparece; al salir, se esconde.</p>
-        </SettingsGroup>
-      </SettingsPanel>
-
-      <SettingsPanel id="documentos" title="Documentos" intro="Dónde se guarda lo que escribís y con qué nombre se firma.">
-        <SettingsGroup title="Dónde se guardan">
-          {local ? (
-            <p className="settings__note">
-              Tus documentos se guardan en <strong>{session.driveSaveAll ? "esta PC y en Google Drive" : "esta PC"}</strong>.{" "}
-              {drive?.state === "connected"
-                ? "Podés elegir por documento (menú ⋯ › «Dónde se guarda…») o guardar todos también en Drive desde "
-                : "Para guardar también en Google Drive, conectalo en "}
-              <Link href="/conexiones">Conexiones</Link>.
-            </p>
-          ) : session.storageWhere === "device" ? (
-            <p className="settings__note">
-              Tus documentos se guardan en <strong>esta PC</strong>, en la carpeta que elegiste, como archivos comunes: solo los ves desde esta computadora. La página guarda solo copias de lo
-              que mostrás en tu perfil.
-            </p>
-          ) : (
-            <p className="settings__note">Tus documentos se guardan en tu Google Drive, en la carpeta «Mi Espacio de Trabajo».</p>
-          )}
-        </SettingsGroup>
-        {session.pcFolder && (
-          <SettingsGroup title="Carpeta en tu PC">
-            <p className="settings__note">
-              Todos tus documentos también están como archivos comunes en <strong>{session.pcFolder}</strong>, una carpeta por cada carpeta de la app: los
-              podés buscar, abrir con Word o copiar desde el Explorador. Lo que cambies ahí aparece en la app, y lo que borres en la app va a la carpeta
-              «.papelera» de ahí.
-            </p>
-            <button
-              type="button"
-              className="btn btn--small"
-              onClick={() => void api("/api/carpeta-pc", { method: "POST" }).catch((e) => toast.error(errorMessage(e)))}
-            >
-              Abrir carpeta
-            </button>
-          </SettingsGroup>
-        )}
-        <SettingsGroup title="Firma en el editor">
-          <p className="settings__note">Tu nombre ({session.profile.displayName}) es el que firma los comentarios y cambios en el editor.</p>
-        </SettingsGroup>
-      </SettingsPanel>
-
-      {hasAccount && <PrivacySection />}
-
-      <SettingsPanel id="seguridad" title="Seguridad" intro={signedIn ? "Dónde tenés la sesión abierta." : "Quién puede abrir la app."}>
-        <SettingsGroup title="Sesiones">
-          {!signedIn ? (
-            <p className="settings__note">
-              {hasAccount
-                ? "La app se abre directamente con tu cuenta en esta PC, sin pedir que inicies sesión, y solo acepta conexiones de esta misma computadora."
-                : "Sin inicio de sesión: la app se abre directamente en esta PC y solo acepta conexiones de esta misma computadora."}
-            </p>
-          ) : (
-            <>
-              {!sessions && <p>Cargando…</p>}
-              {sessions && (
-                <ul className="list">
-                  {sessions.map((s) => (
-                    <li key={s.id}>
-                      <span className="grow">
-                        {s.device}
-                        {s.current ? " · esta sesión" : ""}
-                        <small> · inició {formatDate(s.createdAt)} · última actividad {formatDate(s.lastSeenAt)}</small>
-                      </span>
-                      {!s.current && (
-                        <button
-                          type="button"
-                          className="btn btn--small"
-                          onClick={async () => {
-                            await api(`/api/sessions/${s.id}`, { method: "DELETE" }).catch((e) => toast.error(errorMessage(e)));
-                            await loadSessions();
-                          }}
-                        >
-                          Cerrar
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="pp-edit__actions">
-                {sessions && sessions.length > 1 && (
-                  <button
-                    type="button"
-                    className="btn btn--small"
-                    onClick={async () => {
-                      const r = await api<{ closed: number }>("/api/sessions/others", { method: "DELETE" });
-                      toast.info(`Se cerraron ${r.closed} sesiones`);
-                      await loadSessions();
-                    }}
-                  >
-                    Cerrar las demás sesiones
-                  </button>
-                )}
+            <div className="pp-edit__actions">
+              {sessions && sessions.length > 1 && (
                 <button
                   type="button"
                   className="btn btn--small"
                   onClick={async () => {
-                    await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
-                    window.location.href = "/login";
+                    const r = await api<{ closed: number }>("/api/sessions/others", { method: "DELETE" });
+                    toast.info(`Se cerraron ${r.closed} sesiones`);
+                    await loadSessions();
                   }}
                 >
-                  Cerrar sesión
+                  Cerrar las demás sesiones
                 </button>
-              </div>
-            </>
-          )}
-        </SettingsGroup>
-      </SettingsPanel>
-
-      <SettingsPanel id="servicios" title="Servicios conectados" intro={`Las cuentas de otros servicios unidas a ${APP_NAME}.`}>
-        <SettingsGroup>
-          {!connections && <p>Cargando…</p>}
-          {connections && (
-            <ul className="list services">
-              {connections.map((c) => (
-                <li key={c.id}>
-                  <span className="grow">
-                    {c.name}
-                    {c.account?.name ? <small> · {c.account.name}</small> : null}
-                  </span>
-                  <span className="conn__state" data-state={c.state}>{STATE_TEXT[c.state]}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="settings__note">
-            Para conectar o desconectar un servicio, ver qué permisos tiene y, en Google, revocar todos los permisos de la app, entrá a{" "}
-            <Link href="/conexiones">Conexiones</Link>.
-          </p>
-        </SettingsGroup>
-      </SettingsPanel>
-
-      <AdminSection />
-    </div>
+              )}
+              <button
+                type="button"
+                className="btn btn--small"
+                onClick={async () => {
+                  await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+                  window.location.href = "/login";
+                }}
+              >
+                Cerrar sesión
+              </button>
+            </div>
+          </>
+        )}
+      </SettingsGroup>
+    </SettingsPanel>
   );
 }

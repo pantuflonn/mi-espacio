@@ -7,7 +7,7 @@ import { SESSION_COOKIE, isAdmin, isRealAccount, localUser, userForSession, type
 import { usernameOf } from "./social";
 import { storageWhere } from "./storage-choice";
 import type { SessionDTO } from "@/shared/types";
-import { profileOf, profileSetupDone, sidebarAutoHideOf, themeOf } from "./profile";
+import { profileOf, profileSetupDone, profileTopbarClearOf, sidebarAutoHideOf, themeOf } from "./profile";
 import { cloudEnabled, cloudLoginRequired } from "./cloud/config";
 import { CLOUD_PROVIDER } from "./cloud/gate";
 import { getConnection } from "./connections/store";
@@ -38,6 +38,7 @@ export function sessionDTO(user: User): SessionDTO {
     profile: profileOf(user),
     theme: themeOf(user),
     sidebarAutoHide: sidebarAutoHideOf(user),
+    profileTopbarClear: profileTopbarClearOf(user),
     login: loginMode(),
     account: loginMode() === "google" || isRealAccount(user),
     desktop: isDesktop(),

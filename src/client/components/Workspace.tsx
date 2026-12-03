@@ -13,8 +13,8 @@ interface WorkspaceValue {
   setFolders(f: FolderDTO[]): void;
   setProfile(p: ProfileDTO): void;
   setTheme(t: ThemePref): Promise<void>;
-  /** Ajustes › Apariencia › Barra lateral: applied at once, saved for the account. */
-  setSidebarAutoHide(on: boolean): Promise<void>;
+  /** Ajustes › Apariencia › «Barra superior transparente en el perfil»: applied at once, saved for the account. */
+  setTopbarClear(on: boolean): Promise<void>;
   /** After a change made elsewhere (a connection, a storage setting), so every page shows it. */
   updateSession(patch: Partial<SessionDTO>): void;
 }
@@ -75,19 +75,19 @@ export function WorkspaceProvider({ session: initial, children }: { session: Ses
     setSession((s) => ({ ...s, theme }));
     await api("/api/preferences", { method: "PUT", json: { theme } });
   }, []);
-  const setSidebarAutoHide = useCallback(async (on: boolean) => {
-    setSession((s) => ({ ...s, sidebarAutoHide: on }));
+  const setTopbarClear = useCallback(async (on: boolean) => {
+    setSession((s) => ({ ...s, profileTopbarClear: on }));
     try {
-      await api("/api/preferences", { method: "PUT", json: { sidebarAutoHide: on } });
+      await api("/api/preferences", { method: "PUT", json: { profileTopbarClear: on } });
     } catch (e) {
-      setSession((s) => ({ ...s, sidebarAutoHide: !on }));
+      setSession((s) => ({ ...s, profileTopbarClear: !on }));
       throw e;
     }
   }, []);
   const updateSession = useCallback((patch: Partial<SessionDTO>) => setSession((s) => ({ ...s, ...patch })), []);
   const value = useMemo(
-    () => ({ session, folders, folderSort, foldersError, reloadFolders, setFolders, setProfile, setTheme, setSidebarAutoHide, updateSession }),
-    [session, folders, folderSort, foldersError, reloadFolders, setProfile, setTheme, setSidebarAutoHide, updateSession],
+    () => ({ session, folders, folderSort, foldersError, reloadFolders, setFolders, setProfile, setTheme, setTopbarClear, updateSession }),
+    [session, folders, folderSort, foldersError, reloadFolders, setProfile, setTheme, setTopbarClear, updateSession],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

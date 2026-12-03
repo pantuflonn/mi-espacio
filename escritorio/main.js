@@ -313,7 +313,9 @@ function crearVentana() {
   ventana.on("focus", () => {
     if (!authEnNavegador || Date.now() - authEnNavegador > 15 * 60_000) return;
     const actual = ventana.webContents.getURL();
-    if (esDeLaApp(actual) && new URL(actual).pathname.startsWith("/conexiones")) {
+    // Conexiones es una sección de Ajustes (?ajustes=conexiones); /conexiones queda por las versiones viejas.
+    const url = esDeLaApp(actual) ? new URL(actual) : null;
+    if (url && (url.pathname.startsWith("/conexiones") || url.searchParams.get("ajustes") === "conexiones")) {
       authEnNavegador = 0;
       ventana.webContents.reload();
     }

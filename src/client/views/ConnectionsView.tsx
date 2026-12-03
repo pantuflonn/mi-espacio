@@ -30,8 +30,11 @@ const JUST_CONNECTED: Record<string, string> = {
   steam: "Steam quedó conectado.",
 };
 
-/** Conexiones: every external service the account can link, with its real state. */
-export function ConnectionsView() {
+/**
+ * Conexiones: every external service the account can link, with its real state. It lives in
+ * Ajustes › Conexiones (`embedded`: no page title, the window has its own).
+ */
+export function ConnectionsView({ embedded = false }: { embedded?: boolean } = {}) {
   const params = useSearchParams();
   const toast = useToast();
   const { session, updateSession, reloadFolders } = useWorkspace();
@@ -78,8 +81,8 @@ export function ConnectionsView() {
   const failed = params.get("error");
 
   return (
-    <div className="page connections">
-      <h1>Conexiones</h1>
+    <div className={embedded ? "connections connections--embedded" : "page connections"}>
+      {!embedded && <h1>Conexiones</h1>}
       <p className="page__intro">
         Los servicios externos vinculados a tu cuenta. Cada uno se conecta por separado, con su propio permiso, y lo podés desconectar cuando quieras.
         La app nunca recibe tus contraseñas: los permisos que dan los servicios quedan cifrados en el servidor de la app, nunca en el navegador.

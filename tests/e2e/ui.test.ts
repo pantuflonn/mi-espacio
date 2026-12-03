@@ -65,7 +65,7 @@ test("the menu of the card next to the sidebar opens fully visible, on top", asy
 
 test("dark theme: chosen in Ajustes, applied at once, kept after reloading", async () => {
   const page = await newPage();
-  await page.goto(`${BASE}/ajustes`);
+  await page.goto(`${BASE}/?ajustes=apariencia`);
   await page.getByText("Oscuro", { exact: true }).click();
   await page.waitForFunction(() => document.documentElement.dataset.themePref === "dark");
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);

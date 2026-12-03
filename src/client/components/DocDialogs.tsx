@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { SettingsLink } from "../settingsNav";
 import type { DocumentDTO, RevisionDTO, StorageChoice } from "@/shared/types";
 import { api, errorMessage, formatDate, formatSize } from "../api";
 import { Modal } from "./Modal";
@@ -123,7 +124,7 @@ export function EmailDialog({ doc, open, onClose }: { doc: DocumentDTO; open: bo
     >
       {!connected ? (
         <p>
-          Para enviar documentos, conectá Gmail en <Link href="/conexiones">Conexiones</Link>. Es una conexión aparte de Google Drive y solo permite enviar
+          Para enviar documentos, conectá Gmail en <SettingsLink section="conexiones">Ajustes › Conexiones</SettingsLink>. Es una conexión aparte de Google Drive y solo permite enviar
           correos, no leerlos.
           {!session.googleConfigured && " (Antes hay que configurar Google en esta instalación: ver docs/GOOGLE_SETUP.md.)"}
         </p>
@@ -312,7 +313,7 @@ export function StorageDialog({ doc, open, onClose, onChanged }: { doc: Document
       </fieldset>
       {!driveOk && (
         <p className="settings__note">
-          Para guardar en Drive, primero conectá Google Drive en <Link href="/conexiones">Conexiones</Link>.
+          Para guardar en Drive, primero conectá Google Drive en <SettingsLink section="conexiones">Ajustes › Conexiones</SettingsLink>.
           {!session.googleConfigured && " (Antes hay que configurar Google en esta instalación: ver docs/GOOGLE_SETUP.md.)"}
         </p>
       )}

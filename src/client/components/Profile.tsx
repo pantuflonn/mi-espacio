@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { SettingsLink } from "../settingsNav";
 import { APP_NAME } from "@/shared/brand";
 import type { ProfileDTO } from "@/shared/types";
 import { PROFILE_FILE_MAX_BYTES } from "@/shared/limits";
@@ -140,7 +141,7 @@ export function ProfileButton() {
           </dl>
           <div className="profile__actions">
             <Link href="/perfil" className="btn btn--small btn--primary" onClick={() => setOpen(false)}>Ver mi perfil</Link>
-            <Link href="/ajustes" className="btn btn--small" onClick={() => setOpen(false)}>Ajustes</Link>
+            <SettingsLink section="cuenta" className="btn btn--small" onClick={() => setOpen(false)}>Ajustes</SettingsLink>
             {session.desktop && session.cloud.required && session.cloud.connected && (
               <a href="/entrar?cambiar=1" className="btn btn--small">Cambiar de cuenta</a>
             )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { APP_NAME } from "@/shared/brand";
@@ -8,6 +8,8 @@ import type { PersonDTO, SessionDTO } from "@/shared/types";
 import { api } from "../api";
 import { EditorProvider, useEditor } from "../editor/EditorProvider";
 import { sync, useSyncStates } from "../editor/sync";
+import { SETTINGS_PARAM, settingsHref, withoutSettings, type SettingsSection } from "../settingsNav";
+import { SettingsDialog } from "../views/SettingsView";
 import { DeviceGate } from "./DeviceGate";
 import { PeopleList } from "./People";
 import { ProfileButton } from "./Profile";
@@ -41,19 +43,30 @@ function EditorHost({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * The frame: the top bar (name, search, photo) and the page. No sidebar since 2-dic: Inicio is the
+ * name at the top left, the folders are on Inicio, and Perfil, Ajustes and Conexiones are in the
+ * photo's menu. Ajustes opens as a window over whatever page is showing (`?ajustes=`).
+ */
 function Frame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const params = useSearchParams();
+  const router = useRouter();
   const { session } = useWorkspace();
   // The document page and a showcase document being read use the whole width.
   const inEditor = pathname.startsWith("/documento/") || /^\/perfil\/[^/]+\/leer\//.test(pathname);
+  // Ajustes › Apariencia: on a profile (yours or someone else's) the background also covers the top bar.
+  const clearTop = session.profileTopbarClear && /^\/perfil(\/[^/]+)?$/.test(pathname);
   useEffect(() => sync.start(), []);
-  // Ajustes › Apariencia › Barra lateral «Se oculta sola»: hidden at the left edge until the mouse gets there.
-  const classes = ["shell", inEditor && "shell--editor", session.sidebarAutoHide && "shell--autohide"].filter(Boolean).join(" ");
+  const settings = params.get(SETTINGS_PARAM);
+  const openSection = useCallback((s: SettingsSection) => router.replace(settingsHref(pathname, params, s), { scroll: false }), [router, pathname, params]);
+  const closeSettings = useCallback(() => router.replace(withoutSettings(pathname, params), { scroll: false }), [router, pathname, params]);
+  const classes = ["shell", inEditor && "shell--editor", clearTop && "shell--clear-top"].filter(Boolean).join(" ");
   return (
     <div className={classes}>
       <TopBar />
-      <Sidebar />
       <main className="main" id="contenido">{children}</main>
+      {settings !== null && <SettingsDialog section={settings} onSection={openSection} onClose={closeSettings} />}
     </div>
   );
 }
@@ -63,6 +76,7 @@ function TopBar() {
   const params = useSearchParams();
   const pathname = usePathname();
   const { session } = useWorkspace();
+  const { active } = useEditor();
   const [q, setQ] = useState(pathname === "/buscar" ? (params.get("q") ?? "") : "");
   // With accounts on, people show up as you type (by name or @username).
   const withPeople = session.account;
@@ -126,6 +140,11 @@ function TopBar() {
         )}
       </form>
       <div className="topbar__right">
+        {active && active.phase !== "checking" && !active.readOnly && !pathname.startsWith("/documento/") && (
+          <Link href={`/documento/${active.docId}`} className="btn btn--small topbar__editing" title="Volver al documento abierto">
+            ✎ <span>{active.doc.title ?? "Documento abierto"}</span>
+          </Link>
+        )}
         <GlobalSyncStatus />
         <ProfileButton />
       </div>
@@ -156,40 +175,4 @@ function GlobalSyncStatus() {
     );
   }
   return null;
-}
-
-function Sidebar() {
-  const pathname = usePathname();
-  const { folders, session } = useWorkspace();
-  const { active } = useEditor();
-  const current = (href: string) => (pathname === href ? "page" : undefined);
-  return (
-    <aside className="sidebar" aria-label="Navegación">
-      <nav className="side-main">
-        <Link href="/" aria-current={current("/")}>Inicio</Link>
-        <Link href="/perfil" aria-current={current("/perfil")}>Perfil</Link>
-        <Link href="/conexiones" aria-current={current("/conexiones")}>Conexiones</Link>
-        <Link href="/ajustes" aria-current={current("/ajustes")}>Ajustes</Link>
-        {active && active.phase !== "checking" && !active.readOnly && !pathname.startsWith("/documento/") && (
-          <Link href={`/documento/${active.docId}`} className="side-editing" title="Volver al documento abierto">
-            ✎ {active.doc.title ?? "Documento abierto"}
-          </Link>
-        )}
-      </nav>
-      <h2>Carpetas</h2>
-      <nav aria-label="Carpetas">
-        {folders === null && <span className="side-item">Cargando…</span>}
-        {folders?.length === 0 && <span className="side-item" style={{ color: "var(--fg-muted)" }}>Sin carpetas</span>}
-        {folders?.map((f) => (
-          <Link key={f.id} href={`/carpeta/${f.id}`} aria-current={current(`/carpeta/${f.id}`)} title={f.name}>
-            {f.name}
-          </Link>
-        ))}
-      </nav>
-      {session.storageMode === "local" && (
-        <p className="sidebar__note">{session.driveSaveAll ? "Tus documentos se guardan en esta PC y en Google Drive." : "Tus documentos se guardan en esta PC."}</p>
-      )}
-      {session.storageWhere === "device" && <p className="sidebar__note">Tus documentos se guardan en esta PC.</p>}
-    </aside>
-  );
 }
