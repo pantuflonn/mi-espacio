@@ -50,9 +50,15 @@ function useGridColumns(grid: HTMLDivElement | null) {
   return cols;
 }
 
-/** «Recientes»: a full first row and, below it, 4 more (12 with 8 columns, 13 with 9). Never fewer than 12. */
-const RECENT_FETCH = 13;
-const recentCount = (cols: number | null) => Math.max(12, (cols ?? 8) + 4);
+/**
+ * «Recientes»: a full first row and, below it, 4 more. Its cards are a little smaller than the
+ * folders' (0.3.8: up to 10 per row instead of 9, `.grid--recent` in globals.css), so there are
+ * up to 14. RECENT_FETCH follows that most: if --max-cols of `.grid--recent` changes, change
+ * RECENT_MAX_COLS too, or the first row would come up short.
+ */
+const RECENT_MAX_COLS = 10;
+const RECENT_FETCH = RECENT_MAX_COLS + 4;
+const recentCount = (cols: number | null) => Math.min(RECENT_FETCH, Math.max(12, (cols ?? 8) + 4));
 
 /** Home: "Carpetas" (cards with covers) and, below, "Recientes" (references to the original documents). */
 export function HomeView() {
@@ -158,7 +164,7 @@ export function HomeView() {
         {recent === null && !recentError && <p>Cargando…</p>}
         {recent?.length === 0 && <div className="empty">Los documentos que abras o modifiques van a aparecer acá.</div>}
         {recent && recent.length > 0 && (
-          <div className="grid" ref={setRecentGrid} data-testid="recent-grid">
+          <div className="grid grid--recent" ref={setRecentGrid} data-testid="recent-grid">
             {recent.slice(0, recentCount(recentCols)).map((d) => (
               <DocCard key={d.id} doc={d} onChanged={refresh} onPickCover={cover.pick} showFolder />
             ))}

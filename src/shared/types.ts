@@ -170,6 +170,8 @@ export interface ShelfFolderDTO {
   name: string;
   coverUrl: string | null;
   documents: ShelfDocDTO[];
+  /** Only for the owner: they chose which documents of it are shown (otherwise, all). */
+  chosen?: boolean;
 }
 
 /** The profile's Documentos / Carpetas panel: the folders the owner chose to show, with their documents. */

@@ -180,12 +180,15 @@ function requireReadable(viewer: User, owner: User, docId: string): ShowRow {
   if (favorite) return favorite;
   const r = db()
     .prepare(
-      `SELECT d.id, d.title, d.ext, d.cover_remote_id, d.cover_updated_at, d.content_updated_at FROM documents d JOIN folders f ON f.id = d.folder_id
+      `SELECT d.id, d.title, d.ext, d.cover_remote_id, d.cover_updated_at, d.content_updated_at, d.folder_id FROM documents d JOIN folders f ON f.id = d.folder_id
        WHERE d.id = ? AND d.user_id = ? AND d.deleted_at IS NULL AND f.deleted_at IS NULL AND f.on_profile = 1`,
     )
-    .get(docId, owner.id) as ShowRow | undefined;
-  if (!r || !EDITABLE.has(r.ext)) throw gone();
-  return r;
+    .get(docId, owner.id) as (ShowRow & { folder_id: string }) | undefined;
+  // A document the owner left out of the Biblioteca isn't readable either.
+  if (!r || !EDITABLE.has(r.ext) || !chosenIn(shelfDocChoice(owner.id), r.folder_id, r.id)) throw gone();
+  const { folder_id: _f, ...row } = r;
+  void _f;
+  return row;
 }
 
 /** A document someone showed, for reading. There is no way to save it back. */
@@ -236,6 +239,49 @@ interface ShelfDocRow extends ShowRow {
   folder_id: string;
 }
 
+const SHELF_DOCS = "profile.shelfDocs";
+
+/**
+ * Biblioteca (0.3.8): per shown folder, the documents the owner chose to show. A folder that isn't
+ * here shows all of its documents (also the ones made later).
+ */
+export function shelfDocChoice(userId: string): Record<string, string[]> {
+  const row = db().prepare("SELECT value FROM preferences WHERE user_id = ? AND key = ?").get(userId, SHELF_DOCS) as { value: string } | undefined;
+  if (!row) return {};
+  try {
+    const v = JSON.parse(row.value) as unknown;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const out: Record<string, string[]> = {};
+    for (const [k, ids] of Object.entries(v as Record<string, unknown>)) if (Array.isArray(ids)) out[k] = ids.filter((x): x is string => typeof x === "string");
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Whether a document of a shown folder is shown (all of them, unless the owner chose some). */
+const chosenIn = (choice: Record<string, string[]>, folderId: string, docId: string) => !choice[folderId] || choice[folderId].includes(docId);
+
+/**
+ * `ids`: the documents of a shown folder that the Biblioteca shows; null: all of them (also the
+ * ones made later). Returns the owner's Biblioteca.
+ */
+export function setShelfFolderDocs(u: User, folderId: string, ids: unknown): ShelfDTO {
+  const f = db().prepare("SELECT id FROM folders WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND on_profile = 1").get(folderId, u.id);
+  if (!f) throw notFound("Esa carpeta no está en tu Biblioteca");
+  const choice = shelfDocChoice(u.id);
+  if (ids === null) delete choice[folderId];
+  else {
+    if (!Array.isArray(ids) || !ids.every((x) => typeof x === "string")) throw badRequest("Lista de documentos inválida");
+    const inFolder = new Set(
+      (db().prepare("SELECT id FROM documents WHERE folder_id = ? AND user_id = ? AND deleted_at IS NULL").all(folderId, u.id) as { id: string }[]).map((r) => r.id),
+    );
+    choice[folderId] = [...new Set(ids as string[])].filter((id) => inFolder.has(id));
+  }
+  db().prepare("INSERT OR REPLACE INTO preferences (user_id, key, value) VALUES (?, ?, ?)").run(u.id, SHELF_DOCS, JSON.stringify(choice));
+  return shelf(u, u.id);
+}
+
 /** The folders the owner shows on the profile and their (text) documents, if the viewer sees the profile. */
 export function shelf(viewer: User, ownerId: string): ShelfDTO {
   const owner = requirePerson(ownerId, viewer);
@@ -254,8 +300,9 @@ export function shelf(viewer: User, ownerId: string): ShelfDTO {
   const byFolder = new Map<string, ShelfDocDTO[]>();
   for (const f of folders) byFolder.set(f.id, []);
   const names = new Map(folders.map((f) => [f.id, f.name]));
+  const choice = shelfDocChoice(owner.id);
   for (const d of docs) {
-    if (!EDITABLE.has(d.ext)) continue;
+    if (!EDITABLE.has(d.ext) || !chosenIn(choice, d.folder_id, d.id)) continue;
     byFolder.get(d.folder_id)?.push({
       id: d.id,
       title: d.title,
@@ -272,6 +319,8 @@ export function shelf(viewer: User, ownerId: string): ShelfDTO {
       name: f.name,
       coverUrl: f.cover_remote_id ? `/api/people/${owner.id}/folders/${f.id}/cover?v=${f.cover_updated_at}` : null,
       documents: byFolder.get(f.id) ?? [],
+      // Only the owner sees whether they chose some documents of it.
+      ...(viewer.id === owner.id ? { chosen: !!choice[f.id] } : {}),
     })),
   };
 }
@@ -305,8 +354,9 @@ export function profileSelection(u: User): { folders: (ShelfFolderRow & { positi
   const inFolders = db()
     .prepare(`SELECT ${cols} FROM documents d JOIN folders f ON f.id = d.folder_id WHERE d.user_id = ? AND d.deleted_at IS NULL AND f.deleted_at IS NULL AND f.on_profile = 1 ORDER BY d.sort_index, d.created_at`)
     .all(u.id) as unknown as Row[];
+  const choice = shelfDocChoice(u.id);
   for (const d of inFolders) {
-    if (!EDITABLE.has(d.ext)) continue;
+    if (!EDITABLE.has(d.ext) || !chosenIn(choice, d.folder_id, d.id)) continue;
     const { folder_id, ...rest } = d;
     docs.set(d.id, { ...rest, position: null, folderId: folder_id });
   }

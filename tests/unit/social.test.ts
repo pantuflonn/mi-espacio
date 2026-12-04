@@ -113,6 +113,36 @@ test("a private profile: only name and photo until the owner accepts the request
   await m.people.setShelfFolders(ana, []);
 });
 
+test("Biblioteca: the owner chooses which documents of a shown folder are seen (all by default)", async () => {
+  const m = await mods();
+  const ana = sign(m, "ana");
+  const bruno = sign(m, "bruno");
+  const folder = await m.ws.createFolder(ana, "Facultad");
+  const a = await m.ws.createBlankDocument(ana, folder.id, "Apunte 1");
+  const b = await m.ws.createBlankDocument(ana, folder.id, "Apunte 2");
+  await m.ws.createBlankDocument(ana, folder.id, "Apunte 3");
+  await m.people.setShelfFolders(ana, [folder.id]);
+  const titles = (viewer: typeof ana) => m.people.shelf(viewer, ana.id).folders[0].documents.map((d) => d.title);
+  assert.deepEqual(titles(bruno), ["Apunte 1", "Apunte 2", "Apunte 3"], "all of them by default");
+  assert.equal(m.people.shelf(ana, ana.id).folders[0].chosen, false);
+  assert.equal(m.people.shelf(bruno, ana.id).folders[0].chosen, undefined, "only the owner sees whether they chose");
+
+  const own = m.people.setShelfFolderDocs(ana, folder.id, [b.id, "no-existe", a.id]);
+  assert.deepEqual(own.folders[0].documents.map((d) => d.title).sort(), ["Apunte 1", "Apunte 2"]);
+  assert.equal(own.folders[0].chosen, true);
+  assert.deepEqual(titles(bruno).sort(), ["Apunte 1", "Apunte 2"]);
+  await assert.rejects(m.people.showcaseContent(bruno, ana.id, (await m.ws.createBlankDocument(ana, folder.id, "Nuevo")).id), status(404), "a new one isn't shown while she chose");
+  // What goes to the cloud is the same.
+  assert.deepEqual(m.people.profileSelection(ana).docs.map((d) => d.title).sort(), ["Apunte 1", "Apunte 2"]);
+
+  m.people.setShelfFolderDocs(ana, folder.id, null);
+  assert.equal(titles(bruno).length, 4, "back to all, also the new one");
+  const diario = await m.ws.createFolder(ana, "Diario");
+  assert.throws(() => m.people.setShelfFolderDocs(ana, diario.id, []), status(404), "only folders of the Biblioteca");
+  assert.throws(() => m.people.setShelfFolderDocs(ana, folder.id, "x"), status(400));
+  await m.people.setShelfFolders(ana, []);
+});
+
 test("blocking: both stop seeing each other, follows end, comments hide", async () => {
   const m = await mods();
   const ana = sign(m, "ana");
