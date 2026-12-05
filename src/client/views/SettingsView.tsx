@@ -14,6 +14,7 @@ import { useWorkspace } from "../components/Workspace";
 import { SettingsLink, type SettingsSection } from "../settingsNav";
 import { ConnectionsView } from "./ConnectionsView";
 import { SettingsGroup, SettingsPanel } from "./SettingsPanel";
+import { AboutSection } from "./SettingsAbout";
 import { AdminSection, PrivacySection } from "./SettingsSocial";
 import { SocialAccountGroup } from "./SocialAccount";
 
@@ -86,6 +87,13 @@ const ICONS: Record<SettingsSection, ReactNode> = {
       <path d="M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M3.5 12.5l1.4-1.4M11.1 4.9l1.4-1.4" />
     </>
   ),
+  acerca: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 7.2v4" />
+      <circle cx="8" cy="5" r=".6" fill="currentColor" stroke="none" />
+    </>
+  ),
 };
 
 interface SectionDef {
@@ -107,13 +115,14 @@ const SECTIONS: SectionDef[] = [
   { id: "papelera", label: "Papelera", words: "borrados eliminados recuperar restaurar vaciar tacho basura 7 dias", group: 2, show: (s) => s.storageWhere !== "device" },
   { id: "conexiones", label: "Conexiones", words: "servicios google drive gmail discord steam microsoft permisos conectar desconectar revocar", group: 3, show: () => true },
   { id: "administracion", label: "Administración", words: "admin reportes moderacion suspender cuentas", group: 4, show: (s) => s.isAdmin },
+  { id: "acerca", label: "Acerca de", words: "version actualizar actualizacion actualizaciones al dia nueva instalar descargar", group: 5, show: () => true },
 ];
 
 const plain = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /**
  * Ajustes, as a window over the page you are on (like Claude's): the sections on the left (Cuenta,
- * Privacidad, Seguridad, Apariencia, Documentos, Conexiones, Administración) and the chosen one on
+ * Privacidad, Seguridad, Apariencia, Documentos, Papelera, Conexiones, Administración, Acerca de) and the chosen one on
  * the right. Closes with ×, Escape or a click outside. What others see on the profile (photo, name,
  * bio) is changed from the profile itself.
  */
@@ -232,6 +241,8 @@ function SectionBody({ section }: { section: SettingsSection }) {
       );
     case "administracion":
       return <AdminSection />;
+    case "acerca":
+      return <AboutSection />;
   }
 }
 

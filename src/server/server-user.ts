@@ -8,7 +8,7 @@ import { usernameOf } from "./social";
 import { storageWhere } from "./storage-choice";
 import type { SessionDTO } from "@/shared/types";
 import { profileOf, profileSetupDone, profileTopbarClearOf, sidebarAutoHideOf, themeOf } from "./profile";
-import { cloudEnabled, cloudLoginRequired } from "./cloud/config";
+import { appVersion, cloudEnabled, cloudLoginRequired } from "./cloud/config";
 import { CLOUD_PROVIDER } from "./cloud/gate";
 import { getConnection } from "./connections/store";
 import { pcFolderPath } from "./pc-folder";
@@ -48,6 +48,7 @@ export function sessionDTO(user: User): SessionDTO {
     login: loginMode(),
     account: loginMode() === "google" || isRealAccount(user),
     desktop: isDesktop(),
+    appVersion: appVersion(),
     cloud: { required: cloudRequired, connected: cloudEnabled() && !!cloud, email: cloud?.accountName || null },
     pcFolder: pcFolderPath(user),
     isAdmin: isAdmin(user),

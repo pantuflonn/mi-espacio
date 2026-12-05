@@ -7,13 +7,15 @@
 //   guardado en ajustes.env (APP_URL): la dirección de la app no cambia entre una vez y otra.
 // - Conectar Google, Discord o Steam se abre en el navegador de la persona (Google no deja iniciar
 //   sesión dentro de apps); al volver, Conexiones se actualiza sola.
-// - Se actualiza sola desde los Releases de GitHub (electron-updater).
+// - Se actualiza sola desde los Releases de GitHub (electron-updater, ver actualizar.js); Ajustes ›
+//   Acerca de muestra la versión y tiene «Actualizar ahora» (por preload.js).
 "use strict";
 
-const { app, BrowserWindow, Menu, dialog, nativeTheme, session, shell, utilityProcess } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, session, shell, utilityProcess } = require("electron");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
+const { crearActualizador } = require("./actualizar");
 
 /** %APPDATA%\Miiseik: fija, así un cambio del nombre visible no mueve los datos de nadie. */
 const CARPETA = "Miiseik";
@@ -47,6 +49,7 @@ let authEnNavegador = 0; // cuándo se mandó por última vez una conexión (Goo
 let intentosCierre = 0;
 const maximizadaAntes = new Map(); // id de ventana → si estaba maximizada antes de F11
 let registro = null;
+let actualizador = null;
 
 if (!app.requestSingleInstanceLock()) {
   // Ya está abierta: la otra copia trae su ventana al frente (second-instance).
@@ -92,6 +95,7 @@ async function iniciar() {
   log(`Abriendo ${NOMBRE} ${app.getVersion()} (Electron ${process.versions.electron}, Node ${process.versions.node})`);
   session.defaultSession.setPermissionRequestHandler((_wc, permiso, responder) => responder(PERMISOS.has(permiso)));
   session.defaultSession.setPermissionCheckHandler((_wc, permiso) => PERMISOS.has(permiso));
+  prepararActualizaciones();
   crearVentana();
   try {
     await prepararServidor();
@@ -99,7 +103,7 @@ async function iniciar() {
     log(`No se pudo abrir: ${e.message}`);
     mostrarError(e.message);
   }
-  buscarActualizaciones();
+  actualizador.iniciar();
 }
 
 /* ---------- el servidor ---------- */
@@ -286,7 +290,7 @@ function crearVentana() {
     icon: rutaIcono(),
     autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#1b1b1d" : "#ffffff",
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true, preload: path.join(__dirname, "preload.js") },
   });
   // Se maximiza ya visible: maximizada mientras estaba oculta, Electron en Windows después dice que
   // no lo está (isMaximized) y al cerrar se guardaba como no maximizada.
@@ -418,21 +422,26 @@ function mostrarError(mensaje) {
 
 /* ---------- actualizaciones ---------- */
 
-function buscarActualizaciones() {
-  if (!app.isPackaged || process.env.MI_ESPACIO_SIN_ACTUALIZAR === "1") return;
-  let autoUpdater;
-  try {
-    ({ autoUpdater } = require("electron-updater"));
-  } catch (e) {
-    log(`Sin actualizaciones automáticas: ${e.message}`);
-    return;
-  }
-  const decir = (m) => log(`[actualizar] ${m}`);
-  autoUpdater.logger = { info: decir, warn: decir, error: decir, debug: () => {} };
-  const aviso = { title: `Hay una versión nueva de ${NOMBRE}`, body: "La versión {version} se instala sola cuando cierres la app." };
-  const buscar = () => autoUpdater.checkForUpdatesAndNotify(aviso).catch((e) => decir(e.message));
-  buscar();
-  setInterval(buscar, 6 * 60 * 60 * 1000);
+/** Antes de la ventana: así Ajustes › Acerca de ya tiene a quién preguntarle. Empieza a buscar después. */
+function prepararActualizaciones() {
+  actualizador = crearActualizador({
+    version: app.getVersion(),
+    nombre: NOMBRE,
+    habilitado: app.isPackaged && process.env.MI_ESPACIO_SIN_ACTUALIZAR !== "1",
+    cargar: () => require("electron-updater").autoUpdater,
+    log,
+    avisar: (estado) => {
+      if (ventana && !ventana.isDestroyed()) ventana.webContents.send("miiseik:actualizacion", estado);
+    },
+    antesDeInstalar: () => {
+      saliendo = true;
+    },
+  });
+  // Ajustes › Acerca de. Solo responde a la página de la app.
+  const deLaApp = (e) => esDeLaApp(e.senderFrame?.url || "");
+  ipcMain.handle("miiseik:actualizacion", (e) => (deLaApp(e) ? actualizador.estado() : null));
+  ipcMain.handle("miiseik:buscar", (e) => (deLaApp(e) ? actualizador.buscar() : null));
+  ipcMain.handle("miiseik:instalar", (e) => (deLaApp(e) ? actualizador.instalar() : null));
 }
 
 /* ---------- utilidades ---------- */

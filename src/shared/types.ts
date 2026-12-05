@@ -286,6 +286,8 @@ export interface SessionDTO {
   account: boolean;
   /** The desktop app: it opens directly with this PC's account, without a sign-in screen or sessions. */
   desktop: boolean;
+  /** The installed version of the desktop app (Ajustes › Acerca de); null in a browser or in development. */
+  appVersion: string | null;
   /**
    * The desktop app's Google account (Supabase): required to use the app, and kept on this PC until
    * the person closes it. People, follows and search come from the cloud while it's on.

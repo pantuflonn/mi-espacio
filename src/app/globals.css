@@ -356,6 +356,13 @@ dialog.modal::backdrop { background: rgba(0,0,0,.35); }
 .set-group__title, .set-group .choice-group legend { font-size: 13px; font-weight: 600; color: var(--fg); margin: 0 0 10px; padding: 0; }
 .set-group > .settings__note { margin: 10px 0 0; }
 .set-group > .settings__note:first-child { margin-top: 0; }
+/* Ajustes › Acerca de (0.3.9) */
+.set-about__version { margin: 0; font-size: 15px; font-weight: 600; }
+.set-update__text { margin: 0; font-size: 14px; }
+.set-update__bar { margin: 10px 0 0; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--border) 70%, transparent); overflow: hidden; max-width: 340px; }
+.set-update__bar > span { display: block; height: 100%; background: var(--brand); border-radius: inherit; transition: width .3s ease; }
+.set-update__actions { margin-top: 12px; display: flex; gap: 8px; }
+.settings__note--error { color: var(--danger); }
 .set-panel .facts div, .set-panel .list, .set-panel .choice { background: var(--bg); }
 .set-panel .facts div { border-color: color-mix(in srgb, var(--border) 70%, transparent); }
 .set-panel .pp-edit__actions { margin-top: 10px; }
