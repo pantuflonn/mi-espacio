@@ -114,7 +114,7 @@ const SECTIONS: SectionDef[] = [
   { id: "documentos", label: "Documentos", words: "guardar donde se guardan drive carpeta pc explorador firma editor", group: 2, show: () => true },
   { id: "papelera", label: "Papelera", words: "borrados eliminados recuperar restaurar vaciar tacho basura 7 dias", group: 2, show: (s) => s.storageWhere !== "device" },
   { id: "conexiones", label: "Conexiones", words: "servicios google drive gmail discord steam microsoft permisos conectar desconectar revocar", group: 3, show: () => true },
-  { id: "administracion", label: "Administración", words: "admin reportes moderacion suspender cuentas", group: 4, show: (s) => s.isAdmin },
+  { id: "administracion", label: "Administración", words: "admin reportes moderacion suspender cuentas", group: 4, show: (s) => s.isAdmin && !s.guest },
   { id: "acerca", label: "Acerca de", words: "version actualizar actualizacion actualizaciones al dia nueva instalar descargar", group: 5, show: () => true },
 ];
 

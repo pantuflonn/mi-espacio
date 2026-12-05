@@ -269,6 +269,11 @@ dialog.modal::backdrop { background: rgba(0,0,0,.35); }
 .entrance__wait, .entrance__note { font-size: 13px; margin-bottom: 0; }
 .entrance__wait { color: var(--fg) !important; }
 .entrance__back { margin: 14px 0 0; font-size: 13px; }
+/* Modo local (0.4.1): «Usar sin cuenta», under Google, apart by a thin line. */
+.entrance__local { margin-top: 18px; padding-top: 16px; border-top: 1px dashed color-mix(in srgb, var(--border) 80%, transparent); }
+.entrance__local .btn { width: 100%; justify-content: center; padding: 9px 12px; }
+.pp-guest { margin: 14px 0 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--fg-muted); }
+.pp-guest > span { flex: 1 1 240px; }
 /* Ajustes › Seguridad › PIN: the lock screen and the PIN boxes. */
 .pin-lock { text-align: center; width: min(360px, 100%); }
 .pin-lock__who { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 18px; font-size: 17px; }

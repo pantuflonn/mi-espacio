@@ -1,4 +1,5 @@
 import { cloudEnabled } from "./cloud/config";
+import { isGuest } from "./cloud/gate";
 import { isDesktop } from "./escritorio";
 
 /**
@@ -12,6 +13,8 @@ export const PIN_RESET_RETURN = "/bloqueo?olvide=1";
  * The PIN needs a way back if it is forgotten: that's the Google account, so it is offered in the
  * desktop app with lo social. (MIISEIK_PIN_PRUEBA=1 shows it in test installs without lo social.)
  */
-export function pinAvailable(): boolean {
+export function pinAvailable(userId?: string): boolean {
+  // Modo local has no Google account to get back in with.
+  if (userId && isGuest(userId)) return false;
   return (isDesktop() && cloudEnabled()) || process.env.MIISEIK_PIN_PRUEBA === "1";
 }

@@ -8,6 +8,7 @@ import { removePin } from "../pin";
 import { PIN_RESET_RETURN } from "../pin-reset";
 import { isRealAccount, plainUser, setActiveUser, upsertUser, type User } from "../session";
 import { isDesktop } from "../escritorio";
+import { forgetGuestMark, isGuestUser, moveGuestInto } from "../modo-local";
 import { giveOwnStore } from "../storage";
 import { setUsername, usernameOf } from "../social";
 import { getPreference } from "../workspace";
@@ -91,6 +92,7 @@ export async function finishSocialLogin(user: User, params: URLSearchParams): Pr
   const meta = s.user.user_metadata ?? {};
   const avatar = [meta.avatar_url, meta.picture].find((x): x is string => typeof x === "string" && x.startsWith("https://")) ?? null;
   const googleName = [meta.full_name, meta.name].find((x): x is string => typeof x === "string" && !!x.trim())?.trim() ?? "";
+  const wasGuest = isGuestUser(user);
   // Which account of this PC this Google account is: the same one as before, the one in use, or a new one.
   const target = accountFor(user, s.user.id, s.user.email ?? null, googleName);
   db().prepare("INSERT OR REPLACE INTO preferences (user_id, key, value) VALUES (?, ?, ?)").run(target.id, LINKED, s.user.id);
@@ -106,6 +108,19 @@ export async function finishSocialLogin(user: User, params: URLSearchParams): Pr
     // Without a profile there is nothing to do there: undone, so trying again starts clean.
     deleteConnection(target.id, CLOUD_PROVIDER);
     throw e;
+  }
+  // Modo local → a Google account: what was written there goes to the account. If the account is
+  // the Usuario local itself (accountFor adopted it), nothing to move; else it is copied in.
+  if (wasGuest) {
+    if (target.id === user.id) forgetGuestMark(user.id);
+    else {
+      try {
+        const moved = await moveGuestInto(user, target);
+        if (moved.folders || moved.documents || moved.failed) console.log(`[modo local] a la cuenta: ${moved.folders} carpetas, ${moved.documents} documentos, ${moved.failed} sin copiar`);
+      } catch (e) {
+        console.log(`[modo local] no se pudo pasar a la cuenta: ${e instanceof Error ? e.message : e}`);
+      }
+    }
   }
   // «¿Olvidaste tu PIN?» on the lock screen: entering with this same account's Google account removes it.
   if (pending.returnTo === PIN_RESET_RETURN && target.id === pending.userId) removePin(target.id);

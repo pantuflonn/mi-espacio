@@ -7,6 +7,7 @@ import type { SocialStatusDTO } from "@/shared/types";
 import { api, errorMessage } from "../api";
 import { usePinConfirm } from "../components/PinDialog";
 import { useToast } from "../components/Toasts";
+import { useWorkspace } from "../components/Workspace";
 import { SettingsGroup } from "./SettingsPanel";
 
 const START = "/api/social/start?returnTo=%2Fajustes";
@@ -18,6 +19,7 @@ const START = "/api/social/start?returnTo=%2Fajustes";
  * reads its state again when the window gets the focus back from the browser.
  */
 export function SocialAccountGroup() {
+  const { session } = useWorkspace();
   const params = useSearchParams();
   const toast = useToast();
   const [status, setStatus] = useState<SocialStatusDTO | null>(null);
@@ -39,6 +41,21 @@ export function SocialAccountGroup() {
   }, [load]);
 
   if (!status?.enabled) return null;
+  if (session.guest) {
+    return (
+      <SettingsGroup title="Modo local">
+        <p className="settings__note">
+          Estás usando {APP_NAME} sin cuenta: lo que escribís queda en esta PC y no hay parte social (amigos, seguidores ni perfil público). Si entrás con
+          Google, tus carpetas y documentos pasan a tu cuenta.
+        </p>
+        <div className="pp-edit__actions">
+          <a className="btn btn--small btn--primary" href="/entrar?cambiar=1">
+            Entrar con Google
+          </a>
+        </div>
+      </SettingsGroup>
+    );
+  }
   const problem = status.error ?? (status.connected ? null : params.get("social_error"));
 
   const leave = async () => {

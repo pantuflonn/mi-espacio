@@ -103,7 +103,7 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
     try {
       const p = await api<ProfileDTO & { bio: string; username: string; private: boolean }>("/api/profile", {
         method: "PATCH",
-        json: { username, name, bio, private: isPrivate },
+        json: session.guest ? { name, bio } : { username, name, bio, private: isPrivate },
       });
       setProfile({ displayName: p.displayName, avatarUrl: p.avatarUrl, hasOwnAvatar: p.hasOwnAvatar });
       onChanged({ ...profile, displayName: p.displayName, bio: p.bio, avatarUrl: p.avatarUrl, username: p.username, private: p.private });
@@ -181,6 +181,7 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
               <span>Nombre</span>
               <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus />
             </label>
+            {!session.guest && (
             <label className="field">
               <span>Nombre de usuario</span>
               <span className="pp-handle-input">
@@ -196,11 +197,13 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
               </span>
               <small className="field__hint field__hint--left">Único: así te encuentran. Letras sin tilde, números, punto y guion bajo.</small>
             </label>
+            )}
             <label className="field">
               <span>Bio</span>
               <textarea rows={3} value={bio} onChange={(e) => setBio(e.target.value)} maxLength={300} placeholder="Contá algo sobre vos" />
               <small className="field__hint">{bio.length}/300</small>
             </label>
+            {!session.guest && (
             <fieldset className="choice-group choice-group--two">
               <legend>Privacidad del perfil</legend>
               <label className="choice" data-selected={!isPrivate}>
@@ -218,8 +221,9 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
                 </span>
               </label>
             </fieldset>
+            )}
             <div className="pp-edit__actions">
-              <button type="submit" className="btn btn--primary btn--small" disabled={busy || !name.trim() || username.length < 3}>Guardar</button>
+              <button type="submit" className="btn btn--primary btn--small" disabled={busy || !name.trim() || (!session.guest && username.length < 3)}>Guardar</button>
               <button type="button" className="btn btn--small" onClick={() => setEditing(false)}>Cancelar</button>
             </div>
           </form>
@@ -227,18 +231,21 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
           <div className="pp-head">
             <div className="pp-who">
               <h1 className="pp-name">{profile.displayName}</h1>
+              {!session.guest && (
               <p className="pp-handle">
                 @{profile.username}
                 {profile.private && <span className="pp-tag" title="Perfil privado">🔒 Privado</span>}
                 {profile.followsMe && <span className="pp-tag">Te sigue</span>}
                 {profile.suspended && <span className="pp-tag pp-tag--danger">Suspendida</span>}
               </p>
+              )}
               {profile.bio ? (
                 <p className="pp-bio">{profile.bio}</p>
               ) : profile.isMe ? (
                 <p className="pp-bio pp-bio--empty">Todavía no escribiste tu bio.</p>
               ) : null}
             </div>
+            {!session.guest && (
             <div className="pp-stats" aria-label="Seguidores y seguidos">
               <button type="button" className="pp-stat" disabled={!profile.canSee} onClick={() => setList("followers")} title={profile.canSee ? "Ver seguidores" : undefined}>
                 <strong>{profile.followers}</strong>
@@ -250,7 +257,16 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
                 <small>{profile.following === 1 ? "seguido" : "seguidos"}</small>
               </button>
             </div>
+            )}
           </div>
+        )}
+        {profile.isMe && session.guest && (
+          <p className="pp-guest" role="note">
+            <span>Modo local: tu perfil se ve solo en esta PC. Entrá con Google para que tus amigos te encuentren; lo que hiciste acá pasa a tu cuenta.</span>
+            <a className="btn btn--small" href="/entrar?cambiar=1">
+              Entrar con Google
+            </a>
+          </p>
         )}
         {!profile.isMe && !profile.canSee && (
           <div className="pp-locked" role="status">

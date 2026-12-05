@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 /** Ajustes › Seguridad › PIN: whether it is on, and whether the app still waits for it. */
 export const GET = route(async (req: NextRequest) => {
   const user = requireUser(req);
-  return json({ enabled: pinEnabled(user.id), locked: pinLocked(user.id), available: pinAvailable() });
+  return json({ enabled: pinEnabled(user.id), locked: pinLocked(user.id), available: pinAvailable(user.id) });
 });
 
 /** `{ pin }`: the lock screen. Right: the app opens until it closes. */
@@ -24,7 +24,7 @@ export const POST = route(async (req: NextRequest) => {
 /** `{ pin, current? }`: turns the PIN on, or changes it (then `current` is the one it has now). */
 export const PUT = route(async (req: NextRequest) => {
   const user = requireUser(req);
-  if (!pinAvailable()) throw new HttpError(409, "pin_unavailable", "El PIN se puede usar en la app de escritorio, con tu cuenta de Google.");
+  if (!pinAvailable(user.id)) throw new HttpError(409, "pin_unavailable", "El PIN se puede usar en la app de escritorio, con tu cuenta de Google.");
   const body: { pin?: unknown; current?: unknown } = (await readJson<{ pin?: unknown; current?: unknown } | null>(req)) ?? {};
   requirePinFor(user.id, body.current);
   const pin = typeof body.pin === "string" ? body.pin.trim() : "";

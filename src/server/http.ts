@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { config, configProblems, loginMode } from "./config";
-import { SIGN_IN_MESSAGE, mustSignIn, openBeforeSignIn } from "./cloud/gate";
+import { GUEST_MESSAGE, SIGN_IN_MESSAGE, guestBlocked, mustSignIn, openBeforeSignIn } from "./cloud/gate";
 import { openWhileLocked, pinLocked } from "./pin";
 import { SESSION_COOKIE, localUser, userForSession, type User } from "./session";
 import { storageWhere } from "./storage-choice";
@@ -75,6 +75,8 @@ export function requireUser(req: NextRequest): User {
   if (!user) throw new HttpError(401, "unauthenticated", "Iniciá sesión para continuar");
   // The desktop app is used with a Google account: until the person enters, only the entrance works.
   if (mustSignIn(user.id) && !openBeforeSignIn(req.nextUrl.pathname)) throw new HttpError(401, "signin_required", SIGN_IN_MESSAGE);
+  // Modo local: everything but the social side.
+  if (guestBlocked(user.id, req.nextUrl.pathname)) throw new HttpError(403, "guest_mode", GUEST_MESSAGE);
   // Ajustes › Seguridad › PIN: until it is typed after the app opened, only the lock screen works.
   if (pinLocked(user.id) && !openWhileLocked(req.nextUrl.pathname)) throw new HttpError(423, "pin_locked", "Escribí tu PIN para entrar");
   return user;

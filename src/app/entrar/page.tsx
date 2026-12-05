@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { CloudEntrance } from "@/client/views/CloudEntrance";
 import { lastSignIn, listAccounts } from "@/server/cloud/accounts";
-import { mustSignIn } from "@/server/cloud/gate";
+import { isGuest, mustSignIn } from "@/server/cloud/gate";
 import { serverUser } from "@/server/server-user";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +23,7 @@ export default async function EntrarPage({ searchParams }: { searchParams: Promi
       switching={switching}
       accounts={listAccounts(user)}
       lastSignIn={lastSignIn()}
+      guest={isGuest(user.id)}
     />
   );
 }

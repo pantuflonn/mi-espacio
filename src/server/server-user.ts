@@ -9,7 +9,7 @@ import { storageWhere } from "./storage-choice";
 import type { SessionDTO } from "@/shared/types";
 import { profileOf, profileSetupDone, profileTopbarClearOf, sidebarAutoHideOf, themeOf } from "./profile";
 import { appVersion, cloudEnabled, cloudLoginRequired } from "./cloud/config";
-import { CLOUD_PROVIDER } from "./cloud/gate";
+import { CLOUD_PROVIDER, isGuest } from "./cloud/gate";
 import { getConnection } from "./connections/store";
 import { pcFolderPath } from "./pc-folder";
 import { pinEnabled } from "./pin";
@@ -29,6 +29,7 @@ export function sessionDTO(user: User): SessionDTO {
   resumePending(user.id);
   const cloud = getConnection(user.id, CLOUD_PROVIDER);
   const cloudRequired = cloudLoginRequired();
+  const guest = isGuest(user.id);
   return {
     user,
     storageMode: config.storageMode,
@@ -44,10 +45,11 @@ export function sessionDTO(user: User): SessionDTO {
     profileTopbarClear: profileTopbarClearOf(user),
     pinEnabled: pinEnabled(user.id),
     trashAutoEmpty: getPreference(user, "trash.autoEmpty") === "1",
-    pinAvailable: pinAvailable(),
+    pinAvailable: pinAvailable(user.id),
     login: loginMode(),
     account: loginMode() === "google" || isRealAccount(user),
     desktop: isDesktop(),
+    guest,
     appVersion: appVersion(),
     cloud: { required: cloudRequired, connected: cloudEnabled() && !!cloud, email: cloud?.accountName || null },
     pcFolder: pcFolderPath(user),
@@ -56,6 +58,6 @@ export function sessionDTO(user: User): SessionDTO {
     googleConfigured: googleConfigured(),
     driveSaveAll: local && saveAllOn(user.id),
     // With accounts (Google sign-in, or the desktop app's required entrance) the first time asks for the name.
-    profileSetup: (loginMode() !== "google" && !cloudRequired) || profileSetupDone(user),
+    profileSetup: (loginMode() !== "google" && !cloudRequired) || guest || profileSetupDone(user),
   };
 }

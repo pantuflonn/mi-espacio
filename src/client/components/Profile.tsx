@@ -134,7 +134,9 @@ export function ProfileButton() {
               <dd>
                 {session.cloud.connected
                   ? "Google · sesión guardada en esta PC"
-                  : !hasAccount
+                  : session.guest
+                    ? "modo local (sin cuenta, solo esta PC)"
+                    : !hasAccount
                     ? "sin inicio de sesión (solo esta PC)"
                     : session.desktop
                       ? "Google · se abre directo en esta PC"
@@ -147,6 +149,9 @@ export function ProfileButton() {
             <SettingsLink section="cuenta" className="btn btn--small" onClick={() => setOpen(false)}>Ajustes</SettingsLink>
             {session.desktop && session.cloud.required && session.cloud.connected && (
               <a href="/entrar?cambiar=1" className="btn btn--small">Cambiar de cuenta</a>
+            )}
+            {session.guest && (
+              <a href="/entrar?cambiar=1" className="btn btn--small">Entrar con Google</a>
             )}
             {signedIn && (
               <button

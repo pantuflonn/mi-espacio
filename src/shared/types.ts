@@ -286,6 +286,8 @@ export interface SessionDTO {
   account: boolean;
   /** The desktop app: it opens directly with this PC's account, without a sign-in screen or sessions. */
   desktop: boolean;
+  /** Modo local (desktop app, 0.4.1): the PC's Usuario local, without a Google account nor the social side. */
+  guest: boolean;
   /** The installed version of the desktop app (Ajustes › Acerca de); null in a browser or in development. */
   appVersion: string | null;
   /**
