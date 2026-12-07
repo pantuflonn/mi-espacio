@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { SettingsLink } from "../settingsNav";
 import type { DocumentDTO, FolderDTO, RevisionDTO, StorageChoice } from "@/shared/types";
@@ -358,6 +358,78 @@ export function StorageDialog({ doc, open, onClose, onChanged }: { doc: Document
       )}
       {s.drive.status === "error" && s.drive.error && <div className="notice notice--error">{s.drive.error}</div>}
       {error && <div className="notice notice--error">{error}</div>}
+    </Modal>
+  );
+}
+
+/**
+ * «Nuevo documento»: its name and what it is: a text document (a .docx for WordCraft) or a
+ * tierlist (the app's own editor: rows like S/A/B/C/D and pictures to rank).
+ */
+export function NewDocumentDialog({
+  open,
+  onClose,
+  onCreate,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreate: (title: string, kind: "text" | "tierlist") => Promise<void>;
+}) {
+  const [title, setTitle] = useState("");
+  const [kind, setKind] = useState<"text" | "tierlist">("text");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) {
+      setTitle("");
+      setKind("text");
+      setBusy(false);
+      setError(null);
+    }
+  }, [open]);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return setError("Escribí un nombre");
+    setBusy(true);
+    setError(null);
+    try {
+      await onCreate(title.trim(), kind);
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open={open} title="Nuevo documento" onClose={onClose}>
+      <form onSubmit={submit} data-testid="new-document">
+        <fieldset className="choice-group choice-group--two">
+          <legend>Tipo</legend>
+          <label className="choice" data-selected={kind === "text"}>
+            <input type="radio" name="tipo-documento" checked={kind === "text"} onChange={() => setKind("text")} />
+            <span className="choice__text">
+              Documento de texto
+              <small>Para escribir, como en Word (.docx).</small>
+            </span>
+          </label>
+          <label className="choice" data-selected={kind === "tierlist"}>
+            <input type="radio" name="tipo-documento" checked={kind === "tierlist"} onChange={() => setKind("tierlist")} />
+            <span className="choice__text">
+              Tierlist
+              <small>Filas como S, A, B, C, D para ordenar imágenes o nombres.</small>
+            </span>
+          </label>
+        </fieldset>
+        <label className="field">
+          <span>Nombre {kind === "tierlist" ? "de la tierlist" : "del documento"}</span>
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={200} placeholder={kind === "tierlist" ? "Ej.: Mejores películas de 2026" : undefined} />
+        </label>
+        {error && <div className="notice notice--error">{error}</div>}
+        <div className="modal__foot" style={{ padding: 0, border: 0 }}>
+          <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+          <button type="submit" className="btn btn--primary" disabled={busy}>{busy ? "Creando…" : "Crear y abrir"}</button>
+        </div>
+      </form>
     </Modal>
   );
 }

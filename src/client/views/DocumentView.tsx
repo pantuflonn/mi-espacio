@@ -11,10 +11,12 @@ import { getPendingEntry, sync, useSyncStates, type DocSyncState } from "../edit
 import { Menu } from "../components/Menu";
 import { useToast } from "../components/Toasts";
 import { storageName, useWorkspace } from "../components/Workspace";
+import { TierlistEditor } from "../tierlist/TierlistEditor";
 
 /**
- * A document: WordCraft (in the editor slot) for the formats it edits, or the browser's own viewer
- * for PDF and images. The bar above shows where the document lives and whether it is in Drive.
+ * A document: WordCraft (in the editor slot) for the formats it edits, the app's own tierlist editor
+ * for .tierlist, or the browser's own viewer for PDF and images. The bar above shows where the
+ * document lives and whether it is in Drive.
  */
 export function DocumentView({ id }: { id: string }) {
   const editor = useEditor();
@@ -24,7 +26,8 @@ export function DocumentView({ id }: { id: string }) {
   const [dialog, setDialog] = useState<"email" | "history" | "storage" | null>(null);
   const syncStates = useSyncStates();
   const where = storageName(useWorkspace().session);
-  const saveToPc = useSaveToPc(id, !!(editor.active && editor.active.docId === id));
+  const flushTierlist = useRef<(() => Promise<void>) | null>(null);
+  const saveToPc = useSaveToPc(id, !!(editor.active && editor.active.docId === id), flushTierlist);
 
   useEffect(() => {
     let cancelled = false;
@@ -82,6 +85,7 @@ export function DocumentView({ id }: { id: string }) {
   if (!shown) return <div className="page">Cargando…</div>;
 
   const sync$ = syncStates[shown.id];
+  const isTierlist = shown.kind === "tierlist";
   return (
     <div className="editor-page">
       <div className="editor-bar">
@@ -89,7 +93,7 @@ export function DocumentView({ id }: { id: string }) {
           ← {shown.folderName ?? "Carpeta"}
         </Link>
         <span className="editor-bar__title" title={shown.fileName}>{shown.fileName}</span>
-        {shown.editable ? (
+        {shown.editable || isTierlist ? (
           <SaveStatus active={active} sync={sync$} doc={shown} onPlace={shown.storage ? () => setDialog("storage") : undefined} />
         ) : (
           <span className="status">Solo lectura en la app (.{shown.ext})</span>
@@ -170,6 +174,8 @@ export function DocumentView({ id }: { id: string }) {
 
       {shown.editable ? (
         <EditorSlot active={active} doc={shown} />
+      ) : isTierlist ? (
+        <TierlistEditor key={shown.id} doc={shown} flushRef={flushTierlist} />
       ) : (
         <iframe className="viewer-frame" src={`/api/documents/${shown.id}/content`} title={shown.fileName} />
       )}
@@ -180,7 +186,7 @@ export function DocumentView({ id }: { id: string }) {
         doc={shown}
         open={dialog === "history"}
         onClose={() => setDialog(null)}
-        canRestore={shown.editable && !active?.editorDirty && !sync.hasPending(shown.id)}
+        canRestore={(shown.editable || isTierlist) && !active?.editorDirty && !sync.hasPending(shown.id)}
         onRestored={async () => {
           // Reopen so the editor shows the restored content.
           if (active) await editor.close({ force: true });
@@ -281,7 +287,7 @@ function EditorSlot({ active, doc }: { active: ActiveEditor | null; doc: Documen
  * "Guardar en la PC": asks the editor for its latest changes, waits until they are stored, and
  * downloads the up-to-date file. Without a connection it downloads the copy kept in this browser.
  */
-function useSaveToPc(docId: string, hasEditor: boolean): () => Promise<void> {
+function useSaveToPc(docId: string, hasEditor: boolean, flushTierlist: { current: (() => Promise<void>) | null }): () => Promise<void> {
   const editor = useEditor();
   const toast = useToast();
   const busy = useRef(false);
@@ -295,6 +301,7 @@ function useSaveToPc(docId: string, hasEditor: boolean): () => Promise<void> {
         await editor.flush();
         await sleep(600);
       }
+      if (flushTierlist.current) await flushTierlist.current();
       const deadline = Date.now() + 20_000;
       while ((sync.hasPending(docId) || (await getPendingEntry(docId).catch(() => undefined))) && Date.now() < deadline) {
         const s = sync.state(docId)?.status;

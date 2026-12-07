@@ -53,7 +53,10 @@ export interface DocumentDTO {
   /** File name as stored in Drive and as WordCraft sees it: `${title}.${ext}`. */
   fileName: string;
   size: number;
+  /** WordCraft edits it (text documents). */
   editable: boolean;
+  /** text: WordCraft · tierlist: the app's tierlist editor · file: shown only (PDF, PNG). */
+  kind: "text" | "tierlist" | "file";
   keepsFormatting: boolean;
   contentVersion: number;
   hasCover: boolean;

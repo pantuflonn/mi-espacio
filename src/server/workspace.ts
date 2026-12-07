@@ -4,7 +4,8 @@ import { config } from "./config";
 import { randomId } from "./crypto";
 import { db, now, transaction } from "./db";
 import { blankDocx } from "./docx-template";
-import { EDITABLE, KEEPS_EVERYTHING, STORABLE, cleanName, isEmptyDocument, mimeFor, splitName } from "./formats";
+import { APP_EDITED, EDITABLE, KEEPS_EVERYTHING, STORABLE, cleanName, docKind, isEmptyDocument, mimeFor, splitName } from "./formats";
+import { TIERLIST_EXT, blankTierlistBytes, unpackTierlist } from "@/shared/tierlist";
 import { HttpError, badRequest, notFound } from "./http";
 import type { User } from "./session";
 import { storageFor } from "./storage";
@@ -144,6 +145,7 @@ export function docDTO(r: DocRow): DocumentDTO {
     fileName: `${r.title}.${r.ext}`,
     size: r.size,
     editable: EDITABLE.has(r.ext),
+    kind: docKind(r.ext),
     keepsFormatting: KEEPS_EVERYTHING.has(r.ext),
     contentVersion: r.content_version,
     hasCover: !!r.cover_remote_id,
@@ -549,20 +551,24 @@ function insertDocument(user: User, folderId: string, title: string, ext: string
   return getDocument(user, id);
 }
 
-export async function createBlankDocument(user: User, folderId: string, rawTitle: unknown): Promise<DocumentDTO> {
+/** A new, empty document in this folder: a .docx, or a tierlist with the usual rows (`kind: "tierlist"`). */
+export async function createBlankDocument(user: User, folderId: string, rawTitle: unknown, kind: unknown = "text"): Promise<DocumentDTO> {
   const title = requireName(rawTitle, "el documento");
   const folder = getFolderRow(user.id, folderId);
   const ws = await ensureWorkspace(user);
   const id = randomId(12);
   const sort = nextSort("documents", "folder_id = ?", folderId);
-  const remote = await ws.storage.createFile(`${title}.docx`, mimeFor("docx"), blankDocx(title), folder.remote_id, { wsRole: "document", wsId: id, wsSort: String(sort) });
-  return insertDocument(user, folderId, title, "docx", remote, id, sort);
+  const ext = kind === "tierlist" ? TIERLIST_EXT : "docx";
+  const bytes = ext === TIERLIST_EXT ? Buffer.from(blankTierlistBytes()) : blankDocx(title);
+  const remote = await ws.storage.createFile(`${title}.${ext}`, mimeFor(ext), bytes, folder.remote_id, { wsRole: "document", wsId: id, wsSort: String(sort) });
+  return insertDocument(user, folderId, title, ext, remote, id, sort);
 }
 
 export async function uploadDocument(user: User, folderId: string, rawFileName: string, bytes: Buffer): Promise<DocumentDTO> {
   const { title, ext } = splitName(cleanName(rawFileName));
   if (!STORABLE.has(ext)) throw badRequest(`Formato no admitido (.${ext || "?"}). Se aceptan: ${[...STORABLE].join(", ")}`);
   if (bytes.length === 0) throw badRequest("El archivo está vacío");
+  if (ext === TIERLIST_EXT) checkTierlist(bytes);
   const folder = getFolderRow(user.id, folderId);
   const ws = await ensureWorkspace(user);
   const id = randomId(12);
@@ -648,6 +654,15 @@ export interface SaveOptions {
 
 const keptForSession = new Set<string>();
 
+/** A tierlist is only stored if it opens: a broken upload never replaces a good one. */
+function checkTierlist(bytes: Buffer) {
+  try {
+    unpackTierlist(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  } catch (e) {
+    throw badRequest(e instanceof Error ? e.message : "La tierlist llegó dañada");
+  }
+}
+
 /**
  * Saves new content with optimistic concurrency: `baseVersion` must be the version the editor
  * opened (or last saved). If another session saved since, or the file changed in Drive outside
@@ -656,8 +671,9 @@ const keptForSession = new Set<string>();
 export function saveContent(user: User, id: string, bytes: Buffer, opts: SaveOptions): Promise<DocumentDTO> {
   return serialized(`doc:${id}`, async () => {
     const row = getDocRow(user.id, id);
-    if (!EDITABLE.has(row.ext) && !opts.fileName) throw badRequest("Este formato no se edita en la aplicación");
+    if (!EDITABLE.has(row.ext) && !APP_EDITED.has(row.ext) && !opts.fileName) throw badRequest("Este formato no se edita en la aplicación");
     if (bytes.length === 0) throw badRequest("El editor envió un archivo vacío");
+    if (row.ext === TIERLIST_EXT) checkTierlist(bytes);
     if (opts.baseVersion !== row.content_version) {
       throw new HttpError(409, "conflict", "Otra sesión guardó este documento después de que lo abriste", { currentVersion: row.content_version, reason: "version" });
     }
@@ -684,7 +700,7 @@ export function saveContent(user: User, id: string, bytes: Buffer, opts: SaveOpt
     if (opts.fileName) {
       const parsed = splitName(cleanName(opts.fileName));
       if (parsed.ext && parsed.ext !== row.ext) {
-        if (!EDITABLE.has(parsed.ext)) throw badRequest(`El editor guardó en un formato no admitido (.${parsed.ext})`);
+        if (!EDITABLE.has(parsed.ext) || APP_EDITED.has(row.ext)) throw badRequest(`El editor guardó en un formato no admitido (.${parsed.ext})`);
         ext = parsed.ext;
         title = parsed.title;
         newName = `${title}.${ext}`;

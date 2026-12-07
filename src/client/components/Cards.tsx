@@ -139,7 +139,7 @@ export function DocCard({
   const [dialog, setDialog] = useState<"rename" | "delete" | "move" | "email" | "history" | "storage" | null>(null);
   const href = `/documento/${doc.id}`;
   const items: MenuItem[] = [
-    { label: doc.editable ? "Abrir en el editor" : "Ver", onSelect: () => router.push(href) },
+    { label: doc.editable || doc.kind === "tierlist" ? "Abrir en el editor" : "Ver", onSelect: () => router.push(href) },
     { label: "Cambiar nombre", onSelect: () => setDialog("rename") },
     { label: "Cambiar portada…", onSelect: () => onPickCover(`/api/documents/${doc.id}/cover`) },
     {
@@ -228,7 +228,7 @@ export function DocCard({
       />
       <EmailDialog doc={doc} open={dialog === "email"} onClose={() => setDialog(null)} />
       <StorageDialog doc={doc} open={dialog === "storage"} onClose={() => setDialog(null)} onChanged={() => onChanged()} />
-      <RevisionsDialog doc={doc} open={dialog === "history"} onClose={() => setDialog(null)} canRestore={doc.editable} onRestored={() => onChanged()} />
+      <RevisionsDialog doc={doc} open={dialog === "history"} onClose={() => setDialog(null)} canRestore={doc.editable || doc.kind === "tierlist"} onRestored={() => onChanged()} />
     </div>
   );
 }

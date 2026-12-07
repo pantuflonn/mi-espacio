@@ -127,7 +127,10 @@ async function route(store: DeviceStore, req: Request, url: URL): Promise<Respon
     if (sub === "cover" && !subId) return coverRoute(store, "folder", id, req, method);
     if (sub === "documents" && !subId) {
       if (method === "GET") return jsonResponse(await store.listDocuments(id, q.get("sort")));
-      if (method === "POST") return jsonResponse(await store.createBlankDocument(id, (await readJson<{ title?: unknown }>(req)).title), 201);
+      if (method === "POST") {
+        const body = await readJson<{ title?: unknown; kind?: unknown }>(req);
+        return jsonResponse(await store.createBlankDocument(id, body.title, body.kind), 201);
+      }
       throw methodNotAllowed();
     }
     if (sub === "documents" && subId === "reorder" && !subSub) {

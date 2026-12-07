@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { DocumentDTO, FolderDTO, SortMode } from "@/shared/types";
 import { ApiError, api, errorMessage } from "../api";
 import { DocCard, FolderCard, folderContents } from "../components/Cards";
+import { NewDocumentDialog } from "../components/DocDialogs";
 import { useEditor } from "../editor/EditorProvider";
 import { Menu } from "../components/Menu";
 import { ConfirmModal, PromptModal } from "../components/Modal";
@@ -15,7 +16,7 @@ import { useSortable } from "../components/useSortable";
 import { placeOf, useWorkspace } from "../components/Workspace";
 import { trashWords, undoAction } from "../papelera";
 
-const ACCEPT = ".docx,.docm,.dotx,.dotm,.doc,.dot,.odt,.ott,.fodt,.rtf,.txt,.md,.html,.htm,.tex,.pdf";
+const ACCEPT = ".docx,.docm,.dotx,.dotm,.doc,.dot,.odt,.ott,.fodt,.rtf,.txt,.md,.html,.htm,.tex,.pdf,.tierlist";
 
 /**
  * Inside a folder: where it is (Inicio › Facultad › Cálculos), the folders inside it (they show only
@@ -226,14 +227,11 @@ export function FolderView({ id }: { id: string }) {
         )}
       </section>
       {cover.element}
-      <PromptModal
+      <NewDocumentDialog
         open={dialog === "new"}
-        title="Nuevo documento"
-        label="Nombre del documento (se crea como .docx)"
-        confirmText="Crear y abrir"
         onClose={() => setDialog(null)}
-        onConfirm={async (title) => {
-          const doc = await api<DocumentDTO>(`/api/folders/${id}/documents`, { method: "POST", json: { title } });
+        onCreate={async (title, kind) => {
+          const doc = await api<DocumentDTO>(`/api/folders/${id}/documents`, { method: "POST", json: { title, kind } });
           void reloadFolders();
           router.push(`/documento/${doc.id}`);
         }}

@@ -1,5 +1,6 @@
 import { blankDocxBytes } from "@/server/docx-template";
-import { EDITABLE, KEEPS_EVERYTHING, STORABLE, cleanName, mimeFor, splitName } from "@/server/formats";
+import { APP_EDITED, EDITABLE, KEEPS_EVERYTHING, STORABLE, cleanName, docKind, mimeFor, splitName } from "@/server/formats";
+import { TIERLIST_EXT, blankTierlistBytes, unpackTierlist } from "@/shared/tierlist";
 import type { DocumentDTO, FolderDTO, RevisionDTO, SortMode } from "@/shared/types";
 
 /**
@@ -371,6 +372,7 @@ export class DeviceStore {
       fileName: `${d.title}.${d.ext}`,
       size: d.size,
       editable: EDITABLE.has(d.ext),
+      kind: docKind(d.ext),
       keepsFormatting: KEEPS_EVERYTHING.has(d.ext),
       contentVersion: d.version,
       hasCover: !!d.cover,
@@ -569,11 +571,11 @@ export class DeviceStore {
     return id;
   }
 
-  createBlankDocument(folderId: string, rawTitle: unknown): Promise<DocumentDTO> {
+  createBlankDocument(folderId: string, rawTitle: unknown, kind: unknown = "text"): Promise<DocumentDTO> {
     return this.lock(async () => {
       const title = requireName(rawTitle, "el documento");
       const m = await this.scan(true);
-      const id = await this.addFile(m, folderId, title, "docx", blankDocxBytes(title));
+      const id = kind === "tierlist" ? await this.addFile(m, folderId, title, TIERLIST_EXT, blankTierlistBytes()) : await this.addFile(m, folderId, title, "docx", blankDocxBytes(title));
       return this.docDTO(id, m.docs[id], m);
     });
   }
@@ -583,6 +585,13 @@ export class DeviceStore {
       const { title, ext } = splitName(cleanName(rawFileName));
       if (!STORABLE.has(ext)) throw badRequest(`Formato no admitido (.${ext || "?"}). Se aceptan: ${[...STORABLE].join(", ")}`);
       if (bytes.length === 0) throw badRequest("El archivo está vacío");
+      if (ext === TIERLIST_EXT) {
+        try {
+          unpackTierlist(bytes);
+        } catch (e) {
+          throw badRequest(e instanceof Error ? e.message : "La tierlist está dañada");
+        }
+      }
       const m = await this.scan(true);
       const id = await this.addFile(m, folderId, title, ext, bytes);
       return this.docDTO(id, m.docs[id], m);
@@ -697,8 +706,15 @@ export class DeviceStore {
     return this.lock(async () => {
       const m = await this.load();
       const d = this.doc(m, id);
-      if (!EDITABLE.has(d.ext) && !opts.fileName) throw badRequest("Este formato no se edita en la aplicación");
+      if (!EDITABLE.has(d.ext) && !APP_EDITED.has(d.ext) && !opts.fileName) throw badRequest("Este formato no se edita en la aplicación");
       if (bytes.length === 0) throw badRequest("El editor envió un archivo vacío");
+      if (d.ext === TIERLIST_EXT) {
+        try {
+          unpackTierlist(bytes);
+        } catch (e) {
+          throw badRequest(e instanceof Error ? e.message : "La tierlist llegó dañada");
+        }
+      }
       if (opts.baseVersion !== d.version) {
         throw new DeviceError(409, "conflict", "Otra sesión guardó este documento después de que lo abriste", { currentVersion: d.version, reason: "version" });
       }
@@ -725,7 +741,7 @@ export class DeviceStore {
         const parsed = splitName(cleanName(opts.fileName));
         if (parsed.ext && parsed.ext !== d.ext) {
           // «Guardar como» another format: a file with the new extension replaces the old one.
-          if (!EDITABLE.has(parsed.ext)) throw badRequest(`El editor guardó en un formato no admitido (.${parsed.ext})`);
+          if (!EDITABLE.has(parsed.ext) || APP_EDITED.has(d.ext)) throw badRequest(`El editor guardó en un formato no admitido (.${parsed.ext})`);
           const file = await freeName(dir, diskName(parsed.title), parsed.ext, "file");
           target = await dir.getFileHandle(file, { create: true });
           await dir.removeEntry(d.file).catch(() => undefined);

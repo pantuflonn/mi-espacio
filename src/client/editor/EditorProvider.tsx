@@ -371,6 +371,7 @@ export function EditorProvider({
           fileName: `${meta.title}.${meta.ext}`,
           size: 0,
           editable: true,
+          kind: "text",
           keepsFormatting: true,
           contentVersion: 0,
           hasCover: false,

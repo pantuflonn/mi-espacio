@@ -13,9 +13,9 @@ export const GET = route(async (req: NextRequest, { params }: IdParams) => {
   return json({ sort, documents: listDocuments(user, id, sort) });
 });
 
-/** A new, empty .docx in this folder. */
+/** A new, empty document in this folder: `{ title, kind? }`, kind "text" (a .docx, the default) or "tierlist". */
 export const POST = route(async (req: NextRequest, { params }: IdParams) => {
   const user = workspaceUser(req);
-  const body = await readJson<{ title?: unknown }>(req);
-  return json(await createBlankDocument(user, (await params).id, body.title), { status: 201 });
+  const body = await readJson<{ title?: unknown; kind?: unknown }>(req);
+  return json(await createBlankDocument(user, (await params).id, body.title, body.kind), { status: 201 });
 });
