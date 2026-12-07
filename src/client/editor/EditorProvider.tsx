@@ -86,6 +86,11 @@ const READY_TIMEOUT_MS = 120_000;
 const HEARTBEAT_MS = 20_000;
 /** After opening a document, WordCraft lays it out before it can say which fonts it is missing. */
 const FONTS_AFTER_OPEN_MS = 1500;
+/**
+ * After a save, the document's missing fonts are asked for again only after a paste or this long
+ * (`font.missing` goes through the whole document, and a save already stopped the editor a moment).
+ */
+const FONTS_AFTER_SAVE_EVERY_MS = 60_000;
 
 function newSession(): string {
   const a = new Uint8Array(16);
@@ -148,6 +153,8 @@ export function EditorProvider({
     // A new iframe is a new WordCraft, without the fonts the previous one got.
     [embed, frameKey],
   );
+  /** `performance.now()` of the last check for missing fonts after a save. */
+  const lastFontCheck = useRef(0);
   const fontsRef = useRef(fonts);
   fontsRef.current = fonts;
 
@@ -550,8 +557,13 @@ export function EditorProvider({
               w.forEach((f) => f());
             }
             void handleSave(data.name, !!data.saveAs, bytes);
-            // Text typed or pasted since may be in a font WordCraft doesn't have yet.
-            void fontsRef.current.load();
+            // Text pasted since may be in a font WordCraft doesn't have yet (typed text rarely is).
+            const now = performance.now();
+            const pasted = embed === "page" ? pageHost().lastPaste : now;
+            if (pasted > lastFontCheck.current || now - lastFontCheck.current > FONTS_AFTER_SAVE_EVERY_MS) {
+              lastFontCheck.current = now;
+              void fontsRef.current.load();
+            }
           }
           break;
         }
@@ -640,14 +652,27 @@ export function EditorProvider({
 
   // ---- safety net: changes the editor still holds after the pause are asked for ----
   // If WordCraft reports unsaved changes and no save follows within the autosave pause plus a
-  // margin, ask for them (`wordcraft:flush`). Covers editor builds that miss an edit.
+  // margin, ask for them (`wordcraft:flush`). Covers editor builds that miss an edit. Never while
+  // the person is typing: a save serializes the whole document and stops the editor a moment
+  // (with a few MB of pictures, long enough to notice), and WordCraft saves by itself at the pause.
+  const phase = active?.phase;
+  const dirty = !!active?.editorDirty;
+  const autosaveKnown = active?.autosave;
+  const readOnly = !!active?.readOnly;
   useEffect(() => {
-    if (!active || active.phase !== "ready" || !active.editorDirty || active.autosave === false || active.readOnly) return;
+    if (phase !== "ready" || !dirty || autosaveKnown === false || readOnly) return;
+    const quiet = autosaveMs + 3000;
+    let asked = performance.now();
     const t = setInterval(() => {
-      if (activeRef.current?.editorDirty) post({ type: "wordcraft:flush" });
-    }, autosaveMs + 3000);
+      if (!activeRef.current?.editorDirty) return;
+      const now = performance.now();
+      const typed = embed === "page" ? pageHost().lastInput : 0;
+      if (now - typed < quiet || now - asked < quiet) return;
+      asked = now;
+      post({ type: "wordcraft:flush" });
+    }, 1000);
     return () => clearInterval(t);
-  }, [active, autosaveMs, post]);
+  }, [phase, dirty, autosaveKnown, readOnly, autosaveMs, post, embed]);
 
   // ---- the app's theme changed: the running editor follows (patched build; others ignore it) ----
   useEffect(() => {

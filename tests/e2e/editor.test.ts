@@ -67,7 +67,8 @@ async function newPage(ctx?: BrowserContext): Promise<{ page: Page; messages: st
   const messages: string[] = [];
   await page.exposeFunction("__wcLog", (s: string) => messages.push(s));
   await page.addInitScript(() => {
-    const FROM_EDITOR = ["wordcraft:ready", "wordcraft:save", "wordcraft:dirty", "wordcraft:failed", "wordcraft:autosave"];
+    // From the editor, and the app's request for a save (wordcraft:flush).
+    const FROM_EDITOR = ["wordcraft:ready", "wordcraft:save", "wordcraft:dirty", "wordcraft:failed", "wordcraft:autosave", "wordcraft:flush"];
     // iframe mode: WordCraft posts messages to this window.
     window.addEventListener("message", (e) => {
       const d = e.data;
@@ -230,9 +231,9 @@ test("navigating away keeps the editor alive; coming back continues without relo
   await openInEditor(page, messages, doc.id);
   await page.getByRole("link", { name: /^← / }).click();
   await page.waitForURL(`${BASE}/carpeta/${folderId}`);
-  const back = page.locator(".side-editing");
+  // Back through the document's card in the folder (the side bar that had «Editando» is gone since 0.3.5).
+  const back = page.locator(`a[href="/documento/${doc.id}"]`).first();
   await back.waitFor();
-  assert.match(await back.innerText(), /informe/);
   await back.click();
   await page.waitForURL(`${BASE}/documento/${doc.id}`);
   await page.waitForTimeout(1500);
@@ -320,6 +321,74 @@ test("a single action after a save (Ctrl+B, one Delete) is autosaved too", { tim
   await page.context().close();
 });
 
+/** The document's text, run after run. */
+async function plainText(docId: string): Promise<string> {
+  return [...(await documentXml(docId)).matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join("");
+}
+
+test("Ctrl+V pastes once: WordCraft's own copy keeps its bold, another program's text comes alone", { timeout: 300_000 }, async () => {
+  const doc = await api(`/api/folders/${folderId}/documents`, { method: "POST", json: { title: "pegar" } });
+  const context = await newContext();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
+  const { page, messages } = await newPage(context);
+  await openInEditor(page, messages, doc.id);
+  await typeAtEnd(page, "ABC");
+  await until(async () => (await plainText(doc.id)) === "ABC", 30_000, "ABC guardado");
+  await page.keyboard.press("Shift+Home");
+  await page.keyboard.press("Control+B");
+  await page.keyboard.press("Control+C");
+  await page.waitForTimeout(600);
+  await page.keyboard.press("End");
+  await page.keyboard.press("Control+V");
+  await until(async () => (await plainText(doc.id)) === "ABCABC", 30_000, "una sola copia pegada").catch(() => undefined);
+  assert.equal(await plainText(doc.id), "ABCABC", "one copy pasted (WordCraft pasted two: #4523)");
+  const runs = [...(await documentXml(doc.id)).matchAll(/<w:r[ >][\s\S]*?<\/w:r>/g)].map((m) => m[0]).filter((r) => /<w:t[ >]/.test(r));
+  assert.ok(runs.length > 0 && runs.every((r) => /<w:b\/>|<w:b /.test(r)), "the pasted copy keeps its bold");
+
+  // Text copied elsewhere: only that is pasted (before, WordCraft's last copy came first).
+  // Copied somewhere else on the page (a text box over it): that text is what comes.
+  await page.evaluate(() => {
+    const ta = document.createElement("textarea");
+    ta.id = "otro-lugar";
+    ta.value = "XYZ";
+    Object.assign(ta.style, { position: "fixed", top: "8px", left: "8px", zIndex: "99999" });
+    document.body.appendChild(ta);
+  });
+  // Copied there (as a "copy" button or another program would): the clipboard now has XYZ.
+  await page.locator("#otro-lugar").focus();
+  await page.evaluate(() => navigator.clipboard.writeText("XYZ"));
+  await page.evaluate(() => document.getElementById("otro-lugar")?.remove());
+  const ebox = (await page.locator(".editor-host").boundingBox())!;
+  await page.mouse.click(ebox.x + ebox.width / 2, ebox.y + ebox.height * 0.6);
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Control+V");
+  await until(async () => (await plainText(doc.id)) === "ABCABCXYZ", 30_000, "el texto de afuera, una vez").catch(() => undefined);
+  assert.equal(await plainText(doc.id), "ABCABCXYZ", "the text copied elsewhere, once");
+  await page.context().close();
+});
+
+test("typing without a pause: the app doesn't ask for a save in the middle (a save stops the editor a moment)", { timeout: 300_000 }, async () => {
+  const doc = await upload("informe.docx");
+  const { page, messages } = await newPage();
+  await openInEditor(page, messages, doc.id);
+  const from = messages.length;
+  const started = Date.now();
+  // Longer than the autosave pause (3 s) plus the safety net's margin (3 s), without stopping.
+  const box = await editorBox(page);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.6);
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" escribo sin parar para ver que no se guarde en el medio".repeat(2), { delay: 80 });
+  const typedMs = Date.now() - started;
+  assert.ok(typedMs > 7000, `typed for ${typedMs} ms`);
+  const during = messages.slice(from);
+  assert.ok(!during.some((m) => m.startsWith("wordcraft:flush")), `no save asked while typing: ${during.filter((m) => !m.startsWith("wordcraft:dirty")).join(", ")}`);
+  assert.ok(!during.some((m) => m.startsWith("wordcraft:save")), "no save while typing");
+  // After the pause, WordCraft saves by itself.
+  await until(() => messages.slice(from).some((m) => m.startsWith("wordcraft:save|informe.docx")), 30_000, "guardado al hacer la pausa");
+  await until(async () => /escribo sin parar/.test(await documentXml(doc.id)), 15_000, "guardado");
+  await page.context().close();
+});
+
 test("Page Host Mode: no iframe; a second document replaces the first in the same editor", { timeout: 300_000 }, async () => {
   const a = await api(`/api/folders/${folderId}/documents`, { method: "POST", json: { title: "primero" } });
   const b = await api(`/api/folders/${folderId}/documents`, { method: "POST", json: { title: "segundo" } });
@@ -384,14 +453,19 @@ test("theme: choosing dark in Ajustes also turns the open editor dark, without r
     await api("/api/preferences", { method: "PUT", json: { theme: "light" } });
     await openInEditor(page, messages, doc.id);
     const light = await editorTopBrightness(page);
-    // The document page has no sidebar or top bar: back to the folder (the document stays open in
-    // the editor), then Ajustes from the sidebar, and back twice to the document.
+    // Back to the folder (the document stays open in the editor), Ajustes from the photo's menu
+    // (a window over the page since 0.3.5), and back to the document through its card.
     await page.getByTitle("Volver a la carpeta (el documento queda abierto)").click();
-    await page.locator(".sidebar").getByRole("link", { name: "Ajustes" }).click();
-    await page.getByText("Oscuro", { exact: true }).click();
+    await page.waitForURL(`${BASE}/carpeta/${folderId}`);
+    await page.locator(".profile__button").click();
+    await page.locator(".profile__panel").getByText("Ajustes", { exact: true }).click();
+    const settings = page.getByTestId("ajustes");
+    await settings.getByRole("button", { name: "Apariencia" }).click();
+    await settings.getByText("Oscuro", { exact: true }).click();
     await page.waitForFunction(() => document.documentElement.dataset.themePref === "dark");
-    await page.goBack();
-    await page.goBack();
+    await page.keyboard.press("Escape");
+    await page.locator(`a[href="/documento/${doc.id}"]`).first().click();
+    await page.waitForURL(`${BASE}/documento/${doc.id}`);
     await until(async () => /^Guardado/.test(await statusText(page)), 30_000, "documento otra vez");
     await page.waitForTimeout(1500);
     const dark = await editorTopBrightness(page);

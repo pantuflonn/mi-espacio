@@ -43,7 +43,7 @@ function readConfig() {
     /** Accounts that administer the app. Empty: the first account that signed in (the owner). */
     adminEmails: list(process.env.ADMIN_EMAILS),
     driveRootName: process.env.DRIVE_ROOT_FOLDER_NAME?.trim() || "Mi Espacio de Trabajo",
-    autosaveMs: Math.max(500, Number(process.env.WORDCRAFT_AUTOSAVE_MS ?? 2000) || 2000),
+    autosaveMs: Math.max(500, Number(process.env.WORDCRAFT_AUTOSAVE_MS ?? 3000) || 3000),
     /** page: WordCraft in the app's own document (Page Host Mode); iframe: the earlier way. */
     editorEmbed: (process.env.WORDCRAFT_EMBED === "iframe" ? "iframe" : "page") as "page" | "iframe",
     maxUploadBytes: Math.max(1, Number(process.env.MAX_UPLOAD_MB ?? 100) || 100) * 1024 * 1024,

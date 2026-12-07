@@ -16,6 +16,16 @@
  * One WordCraft runs for the whole visit (a wasm module can't be unloaded): its canvas lives in a
  * container outside React, placed over the editor area of the document page and hidden elsewhere.
  * The patched build closes the previous document when the next one is opened.
+ *
+ * Two things around the keyboard are handled here, before WordCraft sees the events:
+ * - Ctrl+V pasted twice (WordCraft #4523, still open upstream): the web build takes the key press
+ *   as its Paste shortcut, which pastes WordCraft's own last copy, and then the browser's `paste`
+ *   event pastes the clipboard. Only one of the two goes through: while the clipboard still holds
+ *   what WordCraft copied (nothing was copied since, here or in another window), the key press
+ *   (WordCraft's copy keeps its bold, lists…) and the event is dropped; otherwise the key press is
+ *   held back and the event brings the clipboard (text or a picture from another program).
+ * - When the person last typed or clicked in the editor (`lastInput`): the app doesn't ask for a
+ *   save while they're typing (a save serializes the whole document and stops the editor a moment).
  */
 
 export type HostMessage = { type: string; [key: string]: unknown };
@@ -34,6 +44,10 @@ class PageHost {
   private canvas: HTMLCanvasElement | null = null;
   private listeners = new Set<Listener>();
   private starting: Promise<void> | null = null;
+  /** `performance.now()` of the last key, click or wheel in the editor (0: none yet). */
+  lastInput = 0;
+  /** `performance.now()` of the last paste into the editor (0: none yet). */
+  lastPaste = 0;
 
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
@@ -78,6 +92,8 @@ class PageHost {
       this.container = container;
       this.canvas = canvas;
       this.place(null);
+      // Before WordCraft's own listeners, so these run first.
+      this.watchKeyboard();
       // Listeners before init: WordCraft announces itself while init is still running.
       for (const type of EVENTS) {
         canvas.addEventListener(type, (event) => {
@@ -120,6 +136,88 @@ class PageHost {
   focus() {
     this.canvas?.focus();
   }
+
+  /** Whether this event is meant for the editor: it's on screen and the event is in it (or on the page's body). */
+  private inEditor(target: EventTarget | null): boolean {
+    const c = this.container;
+    if (!c || c.style.visibility !== "visible") return false;
+    return target instanceof Node && (c.contains(target) || target === document.body || target === document.documentElement);
+  }
+
+  private watchKeyboard() {
+    const note = (e: Event) => {
+      if (this.inEditor(e.target)) this.lastInput = performance.now();
+    };
+    for (const type of ["keydown", "pointerdown", "wheel"]) window.addEventListener(type, note, { capture: true, passive: true });
+
+    // Whether the clipboard still holds what WordCraft last copied (it writes with
+    // navigator.clipboard.writeText). Anything copied since, here or in another window, ends it.
+    let ownCopy = false;
+    try {
+      const proto = Clipboard.prototype;
+      const write = proto.writeText;
+      const host = this;
+      proto.writeText = function (this: Clipboard, text: string) {
+        if (host.inEditor(document.activeElement)) {
+          // WordCraft runs Copy twice per Ctrl+C/Ctrl+X (the key and the event); a Cut's second
+          // run has nothing selected and mustn't empty the clipboard.
+          if (text === "") return Promise.resolve();
+          ownCopy = true;
+        } else {
+          // The app copying something else (a link…).
+          ownCopy = false;
+        }
+        return write.call(this, text);
+      };
+    } catch {
+      /* no Clipboard API: every Ctrl+V goes through the browser's event */
+    }
+    const lost = () => {
+      ownCopy = false;
+    };
+    window.addEventListener("blur", lost);
+    for (const type of ["copy", "cut"]) {
+      window.addEventListener(type, (e) => {
+        if (!this.inEditor(e.target)) lost();
+      }, true);
+    }
+
+    let keyPasted = 0;
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (!isPasteShortcut(e) || !this.inEditor(e.target)) return;
+        if (ownCopy) {
+          // WordCraft pastes its own copy from the key; the browser's event that follows is dropped.
+          keyPasted = performance.now();
+          return;
+        }
+        // WordCraft doesn't see this press (it would paste its stale copy); the browser still
+        // fires `paste` with the clipboard (no preventDefault).
+        e.stopImmediatePropagation();
+      },
+      true,
+    );
+    window.addEventListener(
+      "paste",
+      (e) => {
+        if (!this.inEditor(e.target)) return;
+        this.lastPaste = performance.now();
+        if (!keyPasted || performance.now() - keyPasted > 1000) return;
+        keyPasted = 0;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true,
+    );
+  }
+}
+
+/** Ctrl+V (Cmd+V on a Mac), without Shift or Alt (those are WordCraft's own paste options). */
+function isPasteShortcut(e: KeyboardEvent): boolean {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return false;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : "";
+  return key ? key === "v" : e.code === "KeyV";
 }
 
 /** The hashed file names of the installed WordCraft build, read from its index.html. */
