@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="es" class="sin-js">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Miiseik · Tu espacio para escribir y guardar apuntes</title>
-<meta name="description" content="Miiseik es una app para Windows para escribir y guardar apuntes: carpetas con portada, un editor de textos completo y tus documentos guardados en tu compu.">
-<meta name="theme-color" content="#1b2a4a">
+<title>Miiseik · App para escribir y guardar apuntes en Windows</title>
+<meta name="description" content="Miiseik es una app gratis para Windows para escribir y guardar apuntes: carpetas con portada, un editor como Word, tierlists y un perfil para mostrar lo que escribís.">
+<meta name="theme-color" content="#1b1b1d">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Miiseik">
-<meta property="og:description" content="Tu espacio para escribir y guardar apuntes. App para Windows.">
-<meta property="og:image" content="https://miiseik.pages.dev/og.png">
+<meta property="og:description" content="App gratis para Windows: carpetas con portada, un editor como Word, tierlists y tu perfil.">
+<meta property="og:image" content="https://miiseik.pages.dev/og.jpg">
 <meta property="og:url" content="https://miiseik.pages.dev/">
 <link rel="canonical" href="https://miiseik.pages.dev/">
 <meta name="twitter:card" content="summary_large_image">
@@ -17,357 +17,139 @@
 <link rel="preload" href="fuentes/SourceSerif4-Semibold.woff" as="font" type="font/woff" crossorigin>
 <link rel="preload" href="fuentes/SourceSans3-Regular.woff" as="font" type="font/woff" crossorigin>
 <link rel="stylesheet" href="estilo.css">
-<script src="pagina.js"></script>
+<script src="pagina.js" defer></script>
 </head>
 <body>
 <a class="saltar" href="#contenido">Ir al contenido</a>
 
-<!-- Drawn covers and banner, used by the interface pictures below (one copy each). -->
-<svg class="dibujos" aria-hidden="true" focusable="false" width="0" height="0">
-  <defs>
-    <pattern id="t-cuadros" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M8 0H0V8" fill="none" stroke="#c8d2e0" stroke-width=".6"/></pattern>
-  </defs>
-  <symbol id="p-cuaderno" viewBox="0 0 120 160">
-    <rect width="120" height="160" fill="#f6f5f0"/>
-    <rect width="120" height="160" fill="url(#t-cuadros)"/>
-    <rect width="16" height="160" fill="#1b2a4a"/>
-    <g fill="#f6f5f0"><circle cx="8" cy="12" r="2.6"/><circle cx="8" cy="30" r="2.6"/><circle cx="8" cy="48" r="2.6"/><circle cx="8" cy="66" r="2.6"/><circle cx="8" cy="84" r="2.6"/><circle cx="8" cy="102" r="2.6"/><circle cx="8" cy="120" r="2.6"/><circle cx="8" cy="138" r="2.6"/><circle cx="8" cy="156" r="2.6"/></g>
-    <rect x="36" y="52" width="66" height="36" rx="2" fill="#fff" stroke="#1b2a4a" stroke-width="1.2"/>
-    <path d="M44 64H94M44 75H80" stroke="#9aa6b8" stroke-width="1.4"/>
-  </symbol>
-  <symbol id="p-rayado" viewBox="0 0 120 160">
-    <rect width="120" height="160" fill="#fbfaf6"/>
-    <path d="M0 30H120M0 40H120M0 50H120M0 60H120M0 70H120M0 80H120M0 90H120M0 100H120M0 110H120M0 120H120M0 130H120M0 140H120M0 150H120" stroke="#b9c8dc" stroke-width=".7"/>
-    <path d="M24 0V160" stroke="#d47676" stroke-width=".9"/>
-    <path d="M30 37c4-5 7 3 11-1s6-4 9 0 7 2 10-1M30 47c5-4 8 2 12 0s7-3 10 1 5 1 8-2 6 0 9 1M30 57c3-3 6 2 9 0s5-2 8 0" fill="none" stroke="#2f3b52" stroke-width="1.1" stroke-linecap="round"/>
-  </symbol>
-  <symbol id="p-mapa" viewBox="0 0 120 160">
-    <rect width="120" height="160" fill="#c6d3e1"/>
-    <path fill="#ebe6da" d="M-2-2H70C66 14 74 22 70 36C66 50 54 52 56 66C58 82 74 86 72 104C70 120 52 126 50 142C49 152 54 158 56 162H-2Z"/>
-    <path fill="#ebe6da" d="M92 78c8-4 18 2 18 10s-8 14-16 12-10-18-2-22z"/>
-    <path fill="#d9d2c1" d="M14 20c8-4 18 0 20 8s-6 14-14 12-12-16-6-20z"/>
-    <path d="M24 28C42 42 30 70 44 84S90 80 100 90" fill="none" stroke="#1b2a4a" stroke-width="1.4" stroke-dasharray="3 3"/>
-    <circle cx="24" cy="28" r="3.2" fill="#1b2a4a"/><circle cx="100" cy="90" r="3.2" fill="#1b2a4a"/>
-  </symbol>
-  <symbol id="p-libros" viewBox="0 0 120 160">
-    <rect width="120" height="160" fill="#e7e2d8"/>
-    <rect y="66" width="120" height="6" fill="#cfc6b6"/>
-    <rect y="140" width="120" height="20" fill="#cfc6b6"/>
-    <rect x="12" y="10" width="12" height="56" fill="#3d5a47"/><rect x="24" y="18" width="9" height="48" fill="#b5893b"/><rect x="33" y="6" width="14" height="60" fill="#1b2a4a"/><rect x="47" y="22" width="8" height="44" fill="#8c4a3c"/><rect x="55" y="14" width="12" height="52" fill="#5f6b7a"/>
-    <rect x="86" y="28" width="22" height="38" fill="#2f3b52"/><rect x="86" y="40" width="22" height="3" fill="#e7e2d8"/>
-    <rect x="9" y="80" width="13" height="60" fill="#8c4a3c"/><rect x="22" y="90" width="10" height="50" fill="#1b2a4a"/><rect x="32" y="76" width="15" height="64" fill="#e9e4da"/><rect x="47" y="86" width="9" height="54" fill="#3d5a47"/><rect x="56" y="94" width="12" height="46" fill="#b5893b"/><rect x="68" y="78" width="11" height="62" fill="#2f3b52"/><rect x="79" y="88" width="14" height="52" fill="#5f6b7a"/>
-    <path d="M9 92H22M32 88H47M32 92H47M68 92H79M56 104H68" stroke="#f3efe6" stroke-width="1.4"/>
-    <path d="M32 100H47" stroke="#1b2a4a" stroke-width="1.4"/>
-  </symbol>
-  <symbol id="p-paisaje" viewBox="0 0 120 160">
-    <rect width="120" height="160" fill="#dbe3eb"/>
-    <circle cx="84" cy="44" r="13" fill="#f5f2ea"/>
-    <path fill="#a3afbb" d="M0 96 22 70l16 14 22-28 22 24 16-14 22 20v74H0Z"/>
-    <path fill="#64727f" d="M0 110 18 96l16 10 18-18 22 20 18-10 28 14v48H0Z"/>
-    <rect y="122" width="120" height="38" fill="#b4c2cf"/>
-    <path d="M10 132H40M56 140H96M20 149H52" stroke="#dbe3eb" stroke-width="1"/>
-  </symbol>
-  <symbol id="p-partitura" viewBox="0 0 120 160">
-    <rect width="120" height="160" fill="#f4f3ef"/>
-    <path d="M12 34H108M12 38H108M12 42H108M12 46H108M12 50H108M12 74H108M12 78H108M12 82H108M12 86H108M12 90H108M12 114H108M12 118H108M12 122H108M12 126H108M12 130H108" stroke="#8a8a8a" stroke-width=".6"/>
-    <g fill="#1b2a4a"><ellipse cx="30" cy="46" rx="2.8" ry="2.1" transform="rotate(-20 30 46)"/><ellipse cx="44" cy="40" rx="2.8" ry="2.1" transform="rotate(-20 44 40)"/><ellipse cx="58" cy="44" rx="2.8" ry="2.1" transform="rotate(-20 58 44)"/><ellipse cx="74" cy="36" rx="2.8" ry="2.1" transform="rotate(-20 74 36)"/><ellipse cx="90" cy="42" rx="2.8" ry="2.1" transform="rotate(-20 90 42)"/><ellipse cx="34" cy="84" rx="2.8" ry="2.1" transform="rotate(-20 34 84)"/><ellipse cx="52" cy="78" rx="2.8" ry="2.1" transform="rotate(-20 52 78)"/><ellipse cx="70" cy="82" rx="2.8" ry="2.1" transform="rotate(-20 70 82)"/><ellipse cx="88" cy="76" rx="2.8" ry="2.1" transform="rotate(-20 88 76)"/><ellipse cx="40" cy="122" rx="2.8" ry="2.1" transform="rotate(-20 40 122)"/><ellipse cx="62" cy="118" rx="2.8" ry="2.1" transform="rotate(-20 62 118)"/></g>
-    <path d="M32.6 45V30M46.6 39V24M60.6 43V28M76.6 35V20M92.6 41V26M36.6 83V68M54.6 77V62M72.6 81V66M90.6 75V60M42.6 121V106M64.6 117V102" stroke="#1b2a4a" stroke-width=".9"/>
-  </symbol>
-  <symbol id="b-paisaje" viewBox="0 0 640 400" preserveAspectRatio="xMidYMid slice">
-    <rect width="640" height="400" fill="#d6dfe8"/>
-    <circle cx="470" cy="86" r="34" fill="#f5f2ea"/>
-    <path fill="#aab6c2" d="M0 170 70 120l50 34 80-62 70 54 60-40 90 66 70-44 80 52 70-30v250H0Z"/>
-    <path fill="#76838f" d="M0 210 60 180l60 22 70-44 80 50 70-30 80 40 90-36 130 40v168H0Z"/>
-    <path fill="#4b5862" d="M0 248 90 226l80 18 90-30 100 34 80-20 100 22 100-12v164H0Z"/>
-    <rect y="268" width="640" height="132" fill="#b2c0cd"/>
-  </symbol>
-  <symbol id="i-botones" viewBox="0 0 138 32">
-    <path d="M18 16.5h10M110 11l10 10M120 11l-10 10" fill="none" stroke="currentColor" stroke-width="1"/>
-    <rect x="64.5" y="11.5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/>
-  </symbol>
-</svg>
+<a class="aviso" href="#novedades"><span class="aviso__marca">Nuevo en 0.4.3</span> Tierlists: ordená imágenes y nombres en filas S, A, B… <span aria-hidden="true">→</span></a>
 
 <header class="barra">
   <div class="marco barra__in">
-    <a class="marca" href="#inicio">Miiseik</a>
+    <a class="marca" href="/">Miiseik</a>
     <nav class="barra__nav" aria-label="Secciones">
-      <a href="#como-es">Cómo es</a>
       <a href="#editor">Editor</a>
-      <a href="#archivos">Tus archivos</a>
+      <a href="#carpetas">Carpetas</a>
       <a href="#perfil">Perfil</a>
+      <a href="#novedades">Novedades</a>
     </nav>
-    <a class="boton boton--chico" href="#descargar">Descargar</a>
+    <a class="boton boton--chico barra__derecha" href="#descargar">Descargar</a>
   </div>
 </header>
 
 <main id="contenido">
-
-  <!-- First screen: what it is, the download, and the app itself. -->
-  <section class="portada" id="inicio" aria-labelledby="t-inicio">
-    <div class="marco grilla portada__texto">
-      <h1 id="t-inicio" class="titulo-1 portada__titulo" data-entra>Escribí y guardá tus apuntes</h1>
-      <div class="portada__lado">
-        <p class="entrada" data-entra>Miiseik es una app para Windows: carpetas con portada, un editor de textos completo y tus documentos guardados en tu compu.</p>
-        <p class="accion" data-entra><a class="boton" href="https://github.com/pantuflonn/mi-espacio/releases/latest" data-descarga>Descargar para Windows</a></p>
-        <p class="meta" data-entra data-version>Gratis · Windows 10 y 11</p>
-      </div>
+  <section class="portada marco" aria-labelledby="t-inicio">
+    <div class="portada__texto">
+      <h1 id="t-inicio" class="titulo-1">Escribí y guardá tus apuntes</h1>
+      <p class="entrada">Una app para Windows con carpetas con portada, un editor como Word y un perfil para mostrar lo que escribís. Tus documentos quedan en tu PC.</p>
+      <p class="accion"><a class="boton" href="https://github.com/pantuflonn/mi-espacio/releases/latest" data-descarga>Descargar para Windows</a></p>
+      <p class="meta" data-version>Gratis · Windows 10 y 11</p>
     </div>
-    <div class="mesa">
-      <div class="marco">
-        <figure class="pantalla pantalla--inicio" data-escala="1200" data-escala-chica="720" data-alto="700" data-alto-chico="620" role="img" aria-label="La pantalla de Inicio de Miiseik: la barra lateral, una fila de carpetas con portada y los documentos recientes.">
-          <div class="pantalla__lienzo" data-ui aria-hidden="true">
-            <div class="u-ventana">
-              <div class="u-titulo">
-                <img src="icono.svg" alt="" width="16" height="16">
-                <span>Miiseik</span>
-                <svg class="u-titulo__botones"><use href="#i-botones"/></svg>
-              </div>
-              <div class="u-shell">
-                <div class="u-top">
-                  <span class="u-top__marca">Miiseik</span>
-                  <span class="u-input u-top__buscar">Buscar documentos y carpetas…</span>
-                  <span class="u-avatar u-avatar--chico">S</span>
-                </div>
-                <div class="u-lado">
-                  <div class="u-lado__main">
-                    <span class="u-lado__item u-lado__item--activo">Inicio</span>
-                    <span class="u-lado__item">Perfil</span>
-                    <span class="u-lado__item">Conexiones</span>
-                    <span class="u-lado__item">Ajustes</span>
-                  </div>
-                  <span class="u-lado__titulo">Carpetas</span>
-                  <span class="u-lado__item">Facultad</span>
-                  <span class="u-lado__item">Ideas</span>
-                  <span class="u-lado__item">Viajes</span>
-                  <span class="u-lado__item">Lecturas</span>
-                  <span class="u-lado__item">Recetas</span>
-                  <span class="u-lado__item">Fotos</span>
-                  <span class="u-lado__item">Música</span>
-                  <span class="u-lado__nota">Tus documentos se guardan en esta PC.</span>
-                </div>
-                <div class="u-pagina">
-                  <div class="u-cabeza"><span class="u-h1">Carpetas</span><span class="u-btn u-btn--primario">Nueva carpeta</span></div>
-                  <div class="u-fila">
-                    <div class="u-card"><div class="u-cover"><svg><use href="#p-cuaderno"/></svg></div><div class="u-card__body"><span class="u-card__title">Facultad</span><span class="u-card__meta">14 documentos</span></div></div>
-                    <div class="u-card"><div class="u-cover"><svg><use href="#p-rayado"/></svg></div><div class="u-card__body"><span class="u-card__title">Ideas</span><span class="u-card__meta">9 documentos</span></div></div>
-                    <div class="u-card"><div class="u-cover"><svg><use href="#p-mapa"/></svg></div><div class="u-card__body"><span class="u-card__title">Viajes</span><span class="u-card__meta">5 documentos</span></div></div>
-                    <div class="u-card"><div class="u-cover"><svg><use href="#p-libros"/></svg></div><div class="u-card__body"><span class="u-card__title">Lecturas</span><span class="u-card__meta">11 documentos</span></div></div>
-                    <div class="u-card"><div class="u-cover"><span class="u-ph">R</span></div><div class="u-card__body"><span class="u-card__title">Recetas</span><span class="u-card__meta">7 documentos</span></div></div>
-                  </div>
-                  <div class="u-cabeza u-cabeza--2"><span class="u-h2">Recientes</span></div>
-                  <div class="u-grilla">
-                    <div class="u-card"><div class="u-cover"><span class="u-ph">docx</span></div><div class="u-card__body"><span class="u-card__title">Historia: unidad 3</span><span class="u-card__meta">hoy, 15:20</span><span class="u-card__meta">en Facultad</span></div></div>
-                    <div class="u-card"><div class="u-cover"><svg><use href="#p-paisaje"/></svg></div><div class="u-card__body"><span class="u-card__title">Mendoza en febrero</span><span class="u-card__meta">hoy, 11:02</span><span class="u-card__meta">en Viajes</span></div></div>
-                    <div class="u-card"><div class="u-cover"><span class="u-ph">txt</span></div><div class="u-card__body"><span class="u-card__title">Lista del súper</span><span class="u-card__meta">ayer, 19:45</span><span class="u-card__meta">en Recetas</span></div></div>
-                    <div class="u-card"><div class="u-cover"><svg><use href="#p-rayado"/></svg></div><div class="u-card__body"><span class="u-card__title">Cuento: el faro</span><span class="u-card__meta">28 nov</span><span class="u-card__meta">en Ideas</span></div></div>
-                    <div class="u-card"><div class="u-cover"><span class="u-ph">odt</span></div><div class="u-card__body"><span class="u-card__title">Física: ejercicios</span><span class="u-card__meta">27 nov</span><span class="u-card__meta">en Facultad</span></div></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </figure>
-      </div>
-    </div>
-  </section>
-
-  <!-- The live thing: a sheet that saves itself two seconds after you stop typing, like the app. -->
-  <section class="seccion" id="como-es" aria-labelledby="t-como">
-    <div class="marco grilla">
-      <div class="col-texto">
-        <h2 id="t-como" class="titulo-2" data-entra>Escribí. Se guarda solo.</h2>
-        <p data-entra>Dos segundos después de que dejás de escribir, Miiseik guarda el documento. Si algo falla al guardar, los cambios esperan y se guardan después. Y nunca pisa una versión más nueva: si dos cambios chocan, guarda una copia aparte.</p>
-        <p data-entra>Probalo en esta hoja. Lo que escribas queda guardado en este navegador, aunque cierres la página.</p>
-      </div>
-      <div class="col-cosa">
-        <div class="hoja" data-ui data-entra>
-          <div class="hoja__barra">
-            <span class="u-btn u-btn--chico" aria-hidden="true">← Ideas</span>
-            <span class="hoja__titulo">Probá acá</span>
-            <span class="u-estado" id="hoja-estado" data-estado="saved" aria-live="polite"><span class="u-estado__punto" aria-hidden="true"></span><span class="u-estado__texto">Guardado en este navegador</span></span>
-            <span class="hoja__palabras" id="hoja-palabras" aria-hidden="true"></span>
-          </div>
-          <div class="hoja__mesa">
-            <div class="hoja__papel">
-              <label class="oculto" for="hoja-texto">Hoja de prueba: escribí algo</label>
-              <textarea id="hoja-texto" lang="es" spellcheck="true" placeholder="Escribí algo y esperá dos segundos…">Para el viernes
-
-- Llevar impreso el resumen de Historia.
-- Preguntar la fecha del parcial de Física.
-- Terminar el cuento del faro.
-
-Borrá esto y escribí lo que quieras. Cuando dejes de escribir, se guarda solo.</textarea>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Covers: the row of folders, larger, with a card's menu open. -->
-  <section class="seccion seccion--campo" id="carpetas" aria-labelledby="t-carpetas">
-    <div class="marco grilla carpetas__cabeza">
-      <h2 id="t-carpetas" class="titulo-2 c-1-7" data-entra>Cada carpeta, con su portada</h2>
-      <p class="c-8-13" data-entra>Elegí una imagen para cada carpeta y cada documento. Ordenalas arrastrando, por nombre o por fecha, y encontrá cualquier cosa con la búsqueda de arriba. En Recientes quedan los últimos que abriste.</p>
-    </div>
-    <figure class="tira" role="img" aria-label="Una fila de carpetas con portada. El menú de una carpeta está abierto: abrir, cambiar el nombre, cambiar la portada, moverla o eliminarla.">
-      <div class="marco">
-        <div class="tira__fila" data-ui aria-hidden="true">
-          <div class="u-card"><div class="u-cover"><svg><use href="#p-cuaderno"/></svg></div><div class="u-card__body"><span class="u-card__title">Facultad</span><span class="u-card__meta">14 documentos</span></div><span class="u-card__menu">⋯</span></div>
-          <div class="u-card u-card--menu"><div class="u-cover"><svg><use href="#p-mapa"/></svg></div><div class="u-card__body"><span class="u-card__title">Viajes</span><span class="u-card__meta">5 documentos</span></div><span class="u-card__menu u-card__menu--abierto">⋯</span>
-            <div class="u-menu">
-              <span>Abrir</span>
-              <span>Cambiar nombre</span>
-              <span class="u-menu__marcado">Cambiar portada…</span>
-              <span>Quitar portada</span>
-              <hr>
-              <span>Mover a la izquierda</span>
-              <span>Mover a la derecha</span>
-              <hr>
-              <span class="u-menu__peligro">Eliminar carpeta…</span>
-            </div>
-          </div>
-          <div class="u-card"><div class="u-cover"><svg><use href="#p-rayado"/></svg></div><div class="u-card__body"><span class="u-card__title">Ideas</span><span class="u-card__meta">9 documentos</span></div><span class="u-card__menu">⋯</span></div>
-          <div class="u-card"><div class="u-cover"><svg><use href="#p-libros"/></svg></div><div class="u-card__body"><span class="u-card__title">Lecturas</span><span class="u-card__meta">11 documentos</span></div><span class="u-card__menu">⋯</span></div>
-          <div class="u-card"><div class="u-cover"><span class="u-ph">R</span></div><div class="u-card__body"><span class="u-card__title">Recetas</span><span class="u-card__meta">7 documentos</span></div><span class="u-card__menu">⋯</span></div>
-          <div class="u-card"><div class="u-cover"><svg><use href="#p-paisaje"/></svg></div><div class="u-card__body"><span class="u-card__title">Fotos</span><span class="u-card__meta">3 documentos</span></div><span class="u-card__menu">⋯</span></div>
-          <div class="u-card"><div class="u-cover"><svg><use href="#p-partitura"/></svg></div><div class="u-card__body"><span class="u-card__title">Música</span><span class="u-card__meta">6 documentos</span></div><span class="u-card__menu">⋯</span></div>
-          <div class="u-card"><div class="u-cover"><span class="u-ph">T</span></div><div class="u-card__body"><span class="u-card__title">Trabajo</span><span class="u-card__meta">2 documentos</span></div><span class="u-card__menu">⋯</span></div>
-        </div>
-      </div>
+    <figure class="captura captura--grande">
+      <a href="capturas/inicio.webp"><img src="capturas/inicio.webp" width="1600" height="1003" alt="El Inicio de Miiseik en tema oscuro: siete carpetas con fotos de portada (reviews animes, reviews juegos, reviews pelis y series, ingreso utn, Proyectos, escuela teccc, aprendizaje) y, abajo, documentos recientes como «animes para ver», «receta de ramen» y «ost favoritos», cada uno con su foto."></a>
+      <figcaption>Así se ve el Inicio: tus carpetas con portada y lo último que abriste.</figcaption>
     </figure>
   </section>
 
-  <!-- The editor: the formats it opens, set large. -->
-  <section class="seccion" id="editor" aria-labelledby="t-editor">
-    <div class="marco">
-      <div class="grilla">
-        <h2 id="t-editor" class="titulo-2 c-1-6" data-entra>Abre lo que ya tenés</h2>
-        <p class="c-7-13" data-entra>El editor de Miiseik es WordCraft, un procesador de textos completo. Abre tus archivos de Word, LibreOffice y otros programas, los exporta a PDF, corrige la ortografía en español (de España, de Argentina y Latinoamérica, y de México) y usa las fuentes que tenés instaladas, como Calibri, Arial o Aptos.</p>
-      </div>
-      <ul class="formatos" aria-label="Formatos que abre el editor">
-        <li data-entra>DOCX</li><li data-entra>DOC</li><li data-entra>ODT</li><li data-entra>RTF</li><li data-entra>TXT</li><li data-entra>Markdown</li><li data-entra>HTML</li><li data-entra>LaTeX</li>
-      </ul>
-      <p class="formatos__pie" data-entra>Y todo se puede exportar a PDF.</p>
+  <section class="seccion marco" id="editor" aria-labelledby="t-editor">
+    <div class="seccion__texto">
+      <h2 id="t-editor" class="titulo-2">Un editor como Word</h2>
+      <p>Abrís un .docx y lo editás tal cual, sin convertir nada. Se guarda solo mientras escribís y te marca la ortografía en español.</p>
+      <p class="formatos">Abre DOCX, DOC, ODT, RTF, TXT, Markdown, HTML y LaTeX. Exporta a PDF.</p>
     </div>
+    <figure class="captura">
+      <a href="capturas/editor.webp"><img src="capturas/editor.webp" width="1440" height="900" loading="lazy" alt="Una reseña de Resident Evil Requiem abierta en el editor de Miiseik, con la cinta de opciones arriba y la hoja con el texto."></a>
+      <figcaption>La reseña de Resident Evil Requiem de slimjim04, abierta en Miiseik.</figcaption>
+    </figure>
   </section>
 
-  <!-- Where the files live. -->
-  <section class="seccion" id="archivos" aria-labelledby="t-archivos">
-    <div class="marco grilla">
-      <figure class="dialogo c-1-7" role="img" aria-label="El cuadro «Dónde se guarda» de un documento, con tres opciones: esta PC, PC y Google Drive, o solo Google Drive.">
-        <div class="u-modal" data-ui aria-hidden="true" data-entra>
-          <div class="u-modal__head">Dónde se guarda</div>
-          <div class="u-modal__body">
-            <p class="u-modal__doc">Historia: unidad 3.docx</p>
-            <div class="u-opcion u-opcion--elegida"><span class="u-radio"></span><span><b>Esta PC</b><small>Como hasta ahora: el documento queda en tu computadora.</small></span></div>
-            <div class="u-opcion"><span class="u-radio"></span><span><b>PC y Google Drive</b><small>Queda en tu PC y cada vez que se guarda se copia a tu Drive.</small></span></div>
-            <div class="u-opcion"><span class="u-radio"></span><span><b>Solo Google Drive</b><small>Se guarda en tu Drive y se quita de esta PC.</small></span></div>
-          </div>
-          <div class="u-modal__foot"><span class="u-btn">Cancelar</span><span class="u-btn u-btn--primario">Aplicar</span></div>
-        </div>
-      </figure>
-      <div class="c-8-13 archivos__texto">
-        <h2 id="t-archivos" class="titulo-2" data-entra>Tus apuntes quedan en tu compu</h2>
-        <p data-entra>Para escribir no hace falta cuenta ni internet. Cada documento se guarda en tu PC y, si querés, también en tu Google Drive. Si te arrepentís de un cambio, volvés a una versión anterior desde el historial.</p>
-        <dl class="datos">
-          <div data-entra><dt>Sin cuenta</dt><dd>Abrís la app y escribís.</dd></div>
-          <div data-entra><dt>Sin internet</dt><dd>Escribir y guardar no necesita conexión.</dd></div>
-          <div data-entra><dt>Sin conversiones</dt><dd>Un .docx sigue siendo un .docx.</dd></div>
-        </dl>
-      </div>
+  <section class="seccion marco" id="carpetas" aria-labelledby="t-carpetas">
+    <div class="seccion__texto">
+      <h2 id="t-carpetas" class="titulo-2">Cada carpeta, con su portada</h2>
+      <p>Ponele una imagen a cada carpeta y a cada documento. Ordenalas arrastrando, armá carpetas dentro de carpetas y encontrá cualquier cosa con el buscador.</p>
     </div>
+    <figure class="captura">
+      <a href="capturas/carpeta.webp"><img src="capturas/carpeta.webp" width="1600" height="544" loading="lazy" alt="La carpeta «reviews juegos» con tres documentos: metal guear 3, resident evil requiem y silent hill 3, cada uno con su portada."></a>
+      <figcaption>La carpeta «reviews juegos».</figcaption>
+    </figure>
   </section>
 
-  <!-- The profile. -->
-  <section class="seccion seccion--campo" id="perfil" aria-labelledby="t-perfil">
-    <div class="marco grilla">
-      <div class="c-1-5 perfil__texto">
-        <h2 id="t-perfil" class="titulo-2" data-entra>Tu perfil, a tu gusto</h2>
-        <p data-entra>Foto, nombre y una bio, con un banner y un fondo de imagen, color o gif. Sumá tus cuentas de Discord y Steam y elegí hasta cuatro documentos favoritos para mostrar.</p>
-        <p data-entra>En Ajustes elegís tema claro u oscuro, y la barra lateral fija o que se esconde sola.</p>
-        <p data-entra>Muy pronto vas a poder seguir a tus amigos, leer sus favoritos sin cambiarlos y dejarles comentarios.</p>
-      </div>
-      <figure class="pantalla pantalla--perfil c-6-13" data-escala="860" data-escala-chica="520" role="img" aria-label="Un perfil de Miiseik: banner, foto, nombre, bio, cuentas de Discord y Steam, y cuatro documentos favoritos.">
-        <div class="pantalla__lienzo" data-ui aria-hidden="true">
-          <div class="u-perfil">
-            <div class="u-pp">
-              <svg class="u-pp__banner"><use href="#b-paisaje"/></svg><span class="u-pp__velo"></span>
-              <div class="u-pp__body">
-                <span class="u-avatar u-avatar--grande">S</span>
-                <span class="u-pp__nombre">Sofía Ruiz</span>
-                <span class="u-pp__usuario">@sofi</span>
-                <span class="u-pp__bio">Apuntes de la facu, cuentos a medio terminar y algún viaje.</span>
-                <span class="u-pp__links">
-                  <span class="u-link"><span class="u-link__marca u-link__marca--discord">D</span><span class="u-link__texto">Discord<small>sofi.ruiz</small></span></span>
-                  <span class="u-link"><span class="u-link__marca u-link__marca--steam">S</span><span class="u-link__texto">Steam<small>sofiruiz</small></span></span>
-                </span>
-              </div>
-            </div>
-            <div class="u-fav">
-              <div class="u-fav__cabeza"><span>Favoritos</span><small>4 de 4</small></div>
-              <div class="u-fav__grilla">
-                <div class="u-fav__item"><div class="u-fav__cover"><svg><use href="#p-rayado"/></svg></div><b>Cuento: el faro</b><small>Ideas</small></div>
-                <div class="u-fav__item"><div class="u-fav__cover"><svg><use href="#p-mapa"/></svg></div><b>Mendoza en febrero</b><small>Viajes</small></div>
-                <div class="u-fav__item"><div class="u-fav__cover"><svg><use href="#p-partitura"/></svg></div><b>Canciones</b><small>Música</small></div>
-                <div class="u-fav__item"><div class="u-fav__cover u-fav__cover--vacia"><span>Poemas de invierno</span></div><b>Poemas de invierno</b><small>Ideas</small></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </figure>
+  <section class="seccion marco" id="perfil" aria-labelledby="t-perfil">
+    <div class="seccion__texto">
+      <h2 id="t-perfil" class="titulo-2">Tu perfil, a tu gusto</h2>
+      <p>Foto, banner y fondo; también GIF o un video corto. Elegí hasta cuatro Favoritos y qué carpetas mostrar en tu Biblioteca. Tus amigos los leen y comentan desde su PC, pero no los pueden cambiar.</p>
     </div>
+    <figure class="captura">
+      <a href="capturas/perfil.webp"><img src="capturas/perfil.webp" width="1600" height="875" loading="lazy" alt="El perfil de slimjim04: banner de cerezos en blanco y negro, fondo con un torii en el agua, tres Favoritos (resident evil requiem, silent hill 3, driftings dragon) y la Biblioteca abierta con la carpeta reviews juegos."></a>
+      <figcaption>El perfil de slimjim04, con la Biblioteca abierta.</figcaption>
+    </figure>
   </section>
 
-  <!-- Download: the one field of navy on the page. -->
+  <section class="seccion marco" id="archivos" aria-labelledby="t-archivos">
+    <h2 id="t-archivos" class="titulo-2">Tus archivos son tuyos</h2>
+    <dl class="datos">
+      <div><dt>En tu PC</dt><dd>Los documentos se guardan en tu compu, con una copia que abrís desde el Explorador en Documentos › Miiseik documentos.</dd></div>
+      <div><dt>Con o sin cuenta</dt><dd>Podés usarla sin cuenta. Si entrás con Google se suma lo social: perfil, amigos y Favoritos que otros pueden leer.</dd></div>
+      <div><dt>Sin conversiones</dt><dd>Un .docx sigue siendo un .docx: lo abrís igual en Word o en Google Docs.</dd></div>
+    </dl>
+  </section>
+
+  <section class="seccion marco" id="novedades" aria-labelledby="t-novedades">
+    <h2 id="t-novedades" class="titulo-2">Novedades</h2>
+    <ol class="novedades">
+      <li><p class="novedades__version">0.4.3 <time datetime="2026-12-07">7 dic 2026</time></p><p><strong>Tierlists.</strong> Un tipo de documento nuevo: cargás imágenes o nombres y los ordenás en filas (S, A, B…) arrastrando. Cambiás las filas y sus colores, y la descargás como imagen o la usás de portada.</p></li>
+      <li><p class="novedades__version">0.4.2 <time datetime="2026-12-07">7 dic 2026</time></p><p>Ctrl+V pega una sola vez, y escribir ya no se traba en documentos largos.</p></li>
+      <li><p class="novedades__version">0.4.1 <time datetime="2026-12-05">5 dic 2026</time></p><p><strong>Modo local:</strong> usala sin cuenta. Si después entrás con Google, tus carpetas y documentos pasan a tu cuenta.</p></li>
+      <li><p class="novedades__version">0.3.9 <time datetime="2026-12-05">5 dic 2026</time></p><p>En Ajustes › Acerca de ves tu versión y podés tocar «Actualizar ahora».</p></li>
+    </ol>
+    <p class="nota">Todas las versiones, en <a href="https://github.com/pantuflonn/mi-espacio/releases">GitHub</a>.</p>
+  </section>
+
   <section class="descarga" id="descargar" aria-labelledby="t-descargar">
-    <div class="marco grilla">
-      <div class="c-1-6 descarga__principal">
-        <h2 id="t-descargar" class="titulo-2" data-entra>Descargar Miiseik</h2>
-        <p class="entrada" data-entra>Para Windows 10 y 11. Las actualizaciones llegan solas: la app te avisa y se instalan cuando la cerrás. Si no querés esperar, en Ajustes › Acerca de está «Actualizar ahora».</p>
-        <p class="accion" data-entra><a class="boton boton--claro" href="https://github.com/pantuflonn/mi-espacio/releases/latest" data-descarga>Descargar para Windows</a></p>
-        <p class="meta" data-entra data-version>Gratis · Windows 10 y 11</p>
+    <div class="marco descarga__in">
+      <div class="descarga__principal">
+        <h2 id="t-descargar" class="titulo-2">Descargar Miiseik</h2>
+        <p>Para Windows 10 y 11. Las actualizaciones llegan solas: la app te avisa y se instalan cuando la cerrás. Si no querés esperar, en Ajustes › Acerca de está «Actualizar ahora».</p>
+        <p class="accion"><a class="boton" href="https://github.com/pantuflonn/mi-espacio/releases/latest" data-descarga>Descargar para Windows</a></p>
+        <p class="meta" data-version>Gratis · Windows 10 y 11</p>
       </div>
-      <div class="c-8-13 descarga__detalle">
-        <h3 data-entra>Cómo instalarla</h3>
+      <div class="descarga__detalle">
+        <h3>Cómo instalarla</h3>
         <ol class="pasos">
-          <li data-entra>Abrí el archivo que se descargó.</li>
-          <li data-entra>Si Windows muestra «Windows protegió su PC», tocá «Más información» y después «Ejecutar de todas formas». Aparece porque la app todavía no tiene firma digital.</li>
-          <li data-entra>Listo: Miiseik se abre y queda en el menú Inicio.</li>
+          <li>Abrí el archivo que se descargó.</li>
+          <li>Si Windows muestra «Windows protegió su PC», tocá «Más información» y después «Ejecutar de todas formas». Aparece porque la app todavía no tiene firma digital.</li>
+          <li>Listo: Miiseik se abre y queda en el menú Inicio.</li>
         </ol>
-        <h3 id="si-no-instala" data-entra>Si Windows no te deja instalarla</h3>
-        <ul class="requisitos">
-          <li data-entra><strong>El navegador no la deja bajar</strong> («no se descarga con frecuencia»): en la lista de descargas, abrí el menú del archivo (⋯) y elegí «Conservar». En Edge, después «Mostrar más» y «Conservar de todas formas».</li>
-          <li data-entra><strong>Dice «Control inteligente de aplicaciones bloqueó…» y no hay botón para seguir</strong>: es una protección de Windows 11 que frena los programas sin firma digital, y no deja hacer una excepción para uno solo. La única forma es apagarla en Seguridad de Windows › Control de aplicaciones y navegador › Control inteligente de aplicaciones. Es tu decisión: en algunas versiones de Windows, una vez apagada no se puede volver a prender sin reinstalar Windows. Si preferís no tocarla, esperá a una versión firmada.</li>
-          <li data-entra><strong>El antivirus la borró o la puso en cuarentena</strong>: pasa con programas nuevos que todavía casi nadie bajó. Restaurala desde el historial del antivirus y permitila. Si dudás, el código de la app es público en GitHub.</li>
+        <h3 id="si-no-instala">Si Windows no te deja instalarla</h3>
+        <ul class="lista">
+          <li><strong>El navegador no la deja bajar</strong> («no se descarga con frecuencia»): en la lista de descargas, abrí el menú del archivo (⋯) y elegí «Conservar». En Edge, después «Mostrar más» y «Conservar de todas formas».</li>
+          <li><strong>Dice «Control inteligente de aplicaciones bloqueó…» y no hay botón para seguir</strong>: es una protección de Windows 11 que frena los programas sin firma digital, y no deja hacer una excepción para uno solo. La única forma es apagarla en Seguridad de Windows › Control de aplicaciones y navegador › Control inteligente de aplicaciones. Es tu decisión: en algunas versiones de Windows, una vez apagada no se puede volver a prender sin reinstalar Windows. Si preferís no tocarla, esperá a una versión firmada.</li>
+          <li><strong>El antivirus la borró o la puso en cuarentena</strong>: pasa con programas nuevos que todavía casi nadie bajó. Restaurala desde el historial del antivirus y permitila. Si dudás, el código de la app es público en GitHub.</li>
         </ul>
-        <h3 data-entra>Qué necesitás</h3>
-        <ul class="requisitos">
-          <li data-entra>Windows 10 u 11 de 64 bits.</li>
-          <li data-entra>Unos 600 MB libres.</li>
-          <li data-entra>Una placa de video o gráficos integrados de los últimos años: el editor dibuja la hoja con ellos.</li>
+        <h3>Qué necesitás</h3>
+        <ul class="lista">
+          <li>Windows 10 u 11 de 64 bits.</li>
+          <li>Unos 600 MB libres.</li>
+          <li>Una placa de video o gráficos integrados de los últimos años: el editor dibuja la hoja con ellos.</li>
         </ul>
       </div>
     </div>
-    <div class="marco grilla preguntas">
-      <h3 class="c-1-13" data-entra>Preguntas</h3>
-      <dl class="c-1-13 preguntas__lista">
-        <div data-entra><dt>¿Necesito una cuenta?</dt><dd>No. Escribís y guardás sin cuenta y sin internet. La cuenta va a hacer falta solo para lo social, cuando llegue.</dd></div>
-        <div data-entra><dt>¿Dónde quedan mis documentos?</dt><dd>En tu compu, en la carpeta de datos de Miiseik. Si conectás Google Drive, también ahí.</dd></div>
-        <div data-entra><dt>¿Hay versión para Mac o Linux?</dt><dd>Por ahora, solo para Windows.</dd></div>
-        <div data-entra><dt>¿Cuánto cuesta?</dt><dd>Nada: la descarga es gratis.</dd></div>
+    <div class="marco preguntas">
+      <h3>Preguntas</h3>
+      <dl class="preguntas__lista">
+        <div><dt>¿Necesito una cuenta?</dt><dd>No. En la entrada elegís «Usar sin cuenta» y escribís y guardás en tu PC. Con una cuenta de Google se suma lo social.</dd></div>
+        <div><dt>¿Dónde quedan mis documentos?</dt><dd>En tu PC, en la carpeta de datos de Miiseik y en Documentos › Miiseik documentos. Si conectás Google Drive, también ahí.</dd></div>
+        <div><dt>¿Hay versión para Mac o Linux?</dt><dd>Por ahora, solo para Windows.</dd></div>
+        <div><dt>¿Cuánto cuesta?</dt><dd>Nada: la descarga es gratis.</dd></div>
       </dl>
     </div>
   </section>
 </main>
 
 <footer class="pie">
-  <div class="marco">
-    <p class="pie__nombre" aria-hidden="true">Miiseik</p>
-    <div class="grilla pie__datos">
-      <p class="c-1-6">Hecha por pantuflonn. © 2026, todos los derechos reservados.</p>
-      <p class="c-7-13">El editor es <a href="https://github.com/storytold/wordcraft">WordCraft</a>, de storytold (licencia MIT o Apache-2.0). Tipografías Source Sans 3 y Source Serif 4, de Adobe (SIL Open Font License). <a href="https://github.com/pantuflonn/mi-espacio">El código, en GitHub</a>. <a href="/privacidad">Privacidad</a>.</p>
-    </div>
+  <div class="marco grilla pie__datos">
+    <p class="c-1-6">Hecha por pantuflonn. © 2026, todos los derechos reservados.</p>
+    <p class="c-7-13">El editor es <a href="https://github.com/storytold/wordcraft">WordCraft</a>, de storytold (licencia MIT o Apache-2.0). Tipografías Source Sans 3 y Source Serif 4, de Adobe (SIL Open Font License). Fotos de las carpetas y de los recientes: <a href="https://unsplash.com">Unsplash</a>; las portadas de las reseñas son de sus autores. <a href="https://github.com/pantuflonn/mi-espacio">El código, en GitHub</a>. <a href="/privacidad">Privacidad</a>.</p>
   </div>
 </footer>
 </body>
