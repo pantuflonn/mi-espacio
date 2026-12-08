@@ -37,11 +37,13 @@ export async function inspectLookFile(file: File): Promise<LookFileInfo> {
       video.muted = true;
       video.src = url;
       await new Promise<void>((resolve, reject) => {
-        video.addEventListener("loadedmetadata", () => resolve(), { once: true });
-        video.addEventListener("error", () => reject(new Error("No se pudo leer ese video. Usá un MP4 (H.264) o un WebM.")), { once: true });
+        const timer = setTimeout(() => reject(new Error("No se pudo leer ese video (tardó demasiado). Probá con otro MP4 (H.264) o WebM.")), 15_000);
+        video.addEventListener("loadedmetadata", () => (clearTimeout(timer), resolve()), { once: true });
+        video.addEventListener("error", () => (clearTimeout(timer), reject(new Error(unreadable(video.error)))), { once: true });
       });
-      if (!(video.duration <= PROFILE_VIDEO_MAX_SECONDS)) {
-        throw new Error(`El video dura ${Number.isFinite(video.duration) ? `${Math.round(video.duration)} segundos` : "demasiado"} y puede durar hasta ${PROFILE_VIDEO_MAX_SECONDS}. Cortalo a una parte más corta.`);
+      const seconds = await lengthOf(video);
+      if (!(seconds <= PROFILE_VIDEO_MAX_SECONDS)) {
+        throw new Error(`El video dura ${Number.isFinite(seconds) ? `${Math.round(seconds)} segundos` : "demasiado"} y puede durar hasta ${PROFILE_VIDEO_MAX_SECONDS}. Cortalo a una parte más corta.`);
       }
       return { video: true, width: video.videoWidth, height: video.videoHeight };
     } finally {
@@ -54,4 +56,28 @@ export async function inspectLookFile(file: File): Promise<LookFileInfo> {
   const info = { video: false, width: bitmap.width, height: bitmap.height };
   bitmap.close();
   return info;
+}
+
+/** Why a chosen video can't be played here, in words. */
+function unreadable(error: MediaError | null): string {
+  if (error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED || error?.code === MediaError.MEDIA_ERR_DECODE) {
+    return "No se pudo leer ese video: su formato interno no se puede reproducir (pasa con los HEVC/H.265 de muchos celulares). Convertilo a MP4 (H.264) o WebM, por ejemplo con HandBrake.";
+  }
+  return "No se pudo leer ese video. Usá un MP4 (H.264) o un WebM.";
+}
+
+/**
+ * The length of a video in seconds. Some WebM files (screen recorders, browsers) don't say it in
+ * their header: the browser finds it by going to the end.
+ */
+async function lengthOf(video: HTMLVideoElement): Promise<number> {
+  if (Number.isFinite(video.duration)) return video.duration;
+  await new Promise<void>((resolve) => {
+    const done = () => (clearTimeout(timer), resolve());
+    const timer = setTimeout(done, 5_000);
+    video.addEventListener("durationchange", () => Number.isFinite(video.duration) && done());
+    video.addEventListener("seeked", done, { once: true });
+    video.currentTime = Number.MAX_SAFE_INTEGER;
+  });
+  return video.duration;
 }

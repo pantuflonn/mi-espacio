@@ -104,3 +104,11 @@ test("access tokens are refreshed on expiry; a revoked grant asks to reconnect",
     globalThis.fetch = realFetch;
   }
 });
+
+test("the page may play videos from this site and from a file just chosen (blob:), and nothing else", async () => {
+  const { default: config } = await import("../../next.config");
+  const rules = await config.headers!();
+  const csp = rules[0].headers.find((h) => h.key === "Content-Security-Policy")!.value;
+  const media = csp.split(";").map((d) => d.trim()).find((d) => d.startsWith("media-src"));
+  assert.equal(media, "media-src 'self' blob:");
+});

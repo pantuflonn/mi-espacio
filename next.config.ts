@@ -11,6 +11,9 @@ const csp = [
   // Profile photos: Google accounts, and the avatars of linked Discord and Steam accounts.
   "img-src 'self' blob: data: https://lh3.googleusercontent.com https://cdn.discordapp.com https://avatars.steamstatic.com https://avatars.akamai.steamstatic.com https://avatars.cloudflare.steamstatic.com https://steamcdn-a.akamaihd.net",
   "font-src 'self' data:",
+  // Videos of the banner and the background: served by this origin, and looked at (length, size)
+  // from a blob: URL when one is chosen, before it is sent.
+  "media-src 'self' blob:",
   "connect-src 'self'" + (isProd ? "" : " ws: wss:"),
   "frame-src 'self' blob:",
   "frame-ancestors 'self'",
