@@ -126,3 +126,16 @@ test("the banner and the background can be a short video (mp4 or webm), the phot
   // The photo is only an image.
   await assert.rejects(m.profile.setAvatar(gael, mp4, "video/mp4"), (e: { status?: number }) => e.status === 400);
 });
+
+test("the profiles' videos move unless the person turns them off in Ajustes (Windows' animations don't count)", async () => {
+  const m = await mods();
+  const { sessionDTO } = await import("../../src/server/server-user");
+  const leo = m.session.signInWithIdentity("google", { subject: "sub-leo-videos", email: "leo-videos@example.com", emailVerified: true, name: "Leo", picture: null });
+  assert.equal(m.profile.profileVideosStillOf(leo), false);
+  assert.equal(sessionDTO(leo).profileVideosStill, false);
+  assert.equal(m.profile.setProfileVideosStill(leo, true), true);
+  assert.equal(sessionDTO(leo).profileVideosStill, true);
+  m.profile.setProfileVideosStill(leo, false);
+  assert.equal(m.profile.profileVideosStillOf(leo), false);
+  assert.throws(() => m.profile.setProfileVideosStill(leo, "sí"), /inválido/);
+});

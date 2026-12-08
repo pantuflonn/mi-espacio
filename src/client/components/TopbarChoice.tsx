@@ -31,3 +31,30 @@ export function TopbarChoice() {
     </div>
   );
 }
+
+/**
+ * Ajustes › Apariencia: the videos of the profiles (banner and background, yours and other people's)
+ * move on a loop, or stay on their first frame. On by default, whatever Windows says about animations.
+ */
+export function VideosChoice() {
+  const { session, setVideosStill } = useWorkspace();
+  const toast = useToast();
+  return (
+    <div className="set-row">
+      <div className="set-row__text">
+        <span className="set-row__label" id="videos-perfil">Videos de los perfiles en movimiento</span>
+        <small>Si un banner o un fondo es un video, se reproduce en bucle y sin sonido. Apagado, queda quieto en su primer cuadro.</small>
+      </div>
+      <label className="toggle">
+        <input
+          type="checkbox"
+          role="switch"
+          aria-labelledby="videos-perfil"
+          checked={!session.profileVideosStill}
+          onChange={(e) => setVideosStill(!e.target.checked).catch((err) => toast.error(`No se pudo guardar: ${errorMessage(err)}`))}
+        />
+        <span className="toggle__track" aria-hidden="true" />
+      </label>
+    </div>
+  );
+}

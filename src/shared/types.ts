@@ -274,6 +274,8 @@ export interface SessionDTO {
   sidebarAutoHide: boolean;
   /** On the profile pages the top bar is transparent and the profile's background covers it too. */
   profileTopbarClear: boolean;
+  /** Ajustes › Apariencia › videos of the profiles (banner and background) stay on their first frame. */
+  profileVideosStill: boolean;
   /** Ajustes › Seguridad › PIN: asked when the app opens and before the important changes. */
   pinEnabled: boolean;
   /** Ajustes › Papelera › «Vaciar sola» (what is there more than 7 days goes for good). */

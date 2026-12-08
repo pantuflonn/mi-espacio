@@ -15,6 +15,8 @@ interface WorkspaceValue {
   setTheme(t: ThemePref): Promise<void>;
   /** Ajustes › Apariencia › «Barra superior transparente en el perfil»: applied at once, saved for the account. */
   setTopbarClear(on: boolean): Promise<void>;
+  /** Ajustes › Apariencia: the profiles' videos stay still (true) or move (false, the usual). */
+  setVideosStill(still: boolean): Promise<void>;
   /** After a change made elsewhere (a connection, a storage setting), so every page shows it. */
   updateSession(patch: Partial<SessionDTO>): void;
 }
@@ -84,10 +86,19 @@ export function WorkspaceProvider({ session: initial, children }: { session: Ses
       throw e;
     }
   }, []);
+  const setVideosStill = useCallback(async (still: boolean) => {
+    setSession((s) => ({ ...s, profileVideosStill: still }));
+    try {
+      await api("/api/preferences", { method: "PUT", json: { profileVideosStill: still } });
+    } catch (e) {
+      setSession((s) => ({ ...s, profileVideosStill: !still }));
+      throw e;
+    }
+  }, []);
   const updateSession = useCallback((patch: Partial<SessionDTO>) => setSession((s) => ({ ...s, ...patch })), []);
   const value = useMemo(
-    () => ({ session, folders, folderSort, foldersError, reloadFolders, setFolders, setProfile, setTheme, setTopbarClear, updateSession }),
-    [session, folders, folderSort, foldersError, reloadFolders, setProfile, setTheme, setTopbarClear, updateSession],
+    () => ({ session, folders, folderSort, foldersError, reloadFolders, setFolders, setProfile, setTheme, setTopbarClear, setVideosStill, updateSession }),
+    [session, folders, folderSort, foldersError, reloadFolders, setProfile, setTheme, setTopbarClear, setVideosStill, updateSession],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

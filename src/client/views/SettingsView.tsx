@@ -8,7 +8,7 @@ import { api, errorMessage, formatDate } from "../api";
 import { ConfirmModal, Modal } from "../components/Modal";
 import { PinInput, usePinConfirm } from "../components/PinDialog";
 import { ThemeChoice } from "../components/ThemeChoice";
-import { TopbarChoice } from "../components/TopbarChoice";
+import { TopbarChoice, VideosChoice } from "../components/TopbarChoice";
 import { useToast } from "../components/Toasts";
 import { useWorkspace } from "../components/Workspace";
 import { SettingsLink, type SettingsSection } from "../settingsNav";
@@ -406,6 +406,7 @@ function AppearanceSection() {
       </SettingsGroup>
       <SettingsGroup title="Perfil">
         <TopbarChoice />
+        <VideosChoice />
       </SettingsGroup>
     </SettingsPanel>
   );

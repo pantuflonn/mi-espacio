@@ -90,6 +90,21 @@ export function setProfileTopbarClear(user: User, raw: unknown): boolean {
   return raw;
 }
 
+/**
+ * Ajustes › Apariencia › «Videos de los perfiles en movimiento». They move unless the person turns
+ * it off here: Windows' «Mostrar animaciones» is off on many PCs for speed, not by choice, so the
+ * app doesn't follow it for a video someone chose on purpose.
+ */
+export function profileVideosStillOf(user: User): boolean {
+  return getPreference(user, "ui.lookVideos") === "still";
+}
+
+export function setProfileVideosStill(user: User, raw: unknown): boolean {
+  if (typeof raw !== "boolean") throw badRequest("Valor inválido para los videos del perfil");
+  setPreference(user, "ui.lookVideos", raw ? "still" : "play");
+  return raw;
+}
+
 /** Keeps an image of the profile (photo or banner) in the account's storage, replacing the earlier one. */
 async function storeImage(user: User, key: "avatar" | LookPart, fileBase: string, bytes: Buffer, mime: string) {
   const ws = await ensureWorkspace(user);

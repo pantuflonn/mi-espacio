@@ -7,7 +7,7 @@ import { SESSION_COOKIE, isAdmin, isRealAccount, localUser, userForSession, type
 import { usernameOf } from "./social";
 import { storageWhere } from "./storage-choice";
 import type { SessionDTO } from "@/shared/types";
-import { profileOf, profileSetupDone, profileTopbarClearOf, sidebarAutoHideOf, themeOf } from "./profile";
+import { profileOf, profileSetupDone, profileTopbarClearOf, profileVideosStillOf, sidebarAutoHideOf, themeOf } from "./profile";
 import { appVersion, cloudEnabled, cloudLoginRequired } from "./cloud/config";
 import { CLOUD_PROVIDER, isGuest } from "./cloud/gate";
 import { getConnection } from "./connections/store";
@@ -43,6 +43,7 @@ export function sessionDTO(user: User): SessionDTO {
     theme: themeOf(user),
     sidebarAutoHide: sidebarAutoHideOf(user),
     profileTopbarClear: profileTopbarClearOf(user),
+    profileVideosStill: profileVideosStillOf(user),
     pinEnabled: pinEnabled(user.id),
     trashAutoEmpty: getPreference(user, "trash.autoEmpty") === "1",
     pinAvailable: pinAvailable(user.id),
