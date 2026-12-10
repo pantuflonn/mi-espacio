@@ -50,6 +50,8 @@ const cloud = {
   // The files Worker (R2): what each one shows on the profile, and how many times it was downloaded.
   files: new Map<string, { bytes: Buffer; type: string }>(),
   fileGets: 0,
+  // Steam and Discord on each profile (0.4.6): each PC writes its own; seen if the profile can be seen.
+  linked: [] as { user_id: string; provider: string; account_id: string; account_name: string; account_url: string | null; avatar_url: string | null; shown: boolean }[],
 };
 const sha = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex").slice(0, 32);
 const keyOf = (p: Profile | undefined) => p as (Profile & { avatar_key?: string | null; banner_key?: string | null; background_key?: string | null }) | undefined;
@@ -220,6 +222,34 @@ globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
     }
     cloud.blocks = cloud.blocks.filter((b) => !(b.blocker_id === me && b.blocked_id === eq(url, "blocked_id")));
     return respond(204);
+  }
+  if (path === "/rest/v1/linked_accounts") {
+    const owner = eq(url, "user_id") || String(body.user_id);
+    const provider = eq(url, "provider") || String(body.provider ?? "");
+    if (method === "GET") {
+      const p = cloud.profiles.get(owner);
+      const canSee = owner === me || (p && (!p.private || cloud.follows.some((f) => f.follower_id === me && f.followee_id === owner)));
+      const rows = cloud.linked.filter((l) => l.user_id === owner && (owner === me || (l.shown && canSee)) && (url.searchParams.get("shown") !== "eq.true" || l.shown));
+      return respond(200, rows.map(({ account_id: _hidden, ...rest }) => rest));
+    }
+    if (owner !== me) return denied();
+    const https = (v: unknown) => v === null || v === undefined || /^https:\/\//.test(String(v));
+    if (!https(body.account_url) || !https(body.avatar_url)) return respond(400, { code: "23514", message: "violates check constraint" });
+    const mine = cloud.linked.filter((l) => l.user_id === me && l.provider === provider);
+    if (method === "DELETE") {
+      cloud.linked = cloud.linked.filter((l) => !mine.includes(l));
+      return respond(204);
+    }
+    const taken = (id: unknown) => cloud.linked.some((l) => l.provider === provider && l.account_id === id && l.user_id !== me);
+    if (method === "PATCH") {
+      if (body.account_id !== undefined && taken(body.account_id)) return respond(409, { code: "23505", message: "duplicate key value violates unique constraint" });
+      for (const l of mine) Object.assign(l, body);
+      return rep ? respond(200, mine.map((l) => ({ provider: l.provider }))) : respond(204);
+    }
+    if (mine.length) return respond(409, { code: "23505", message: "duplicate key value violates unique constraint \"linked_accounts_pkey\"" });
+    if (taken(body.account_id)) return respond(409, { code: "23505", message: "duplicate key value violates unique constraint \"linked_accounts_provider_account_id_key\"" });
+    cloud.linked.push({ user_id: me, provider, account_id: String(body.account_id), account_name: String(body.account_name), account_url: (body.account_url as string) ?? null, avatar_url: (body.avatar_url as string) ?? null, shown: body.shown !== false });
+    return respond(201);
   }
   return respond(404, { message: `no simulado: ${method} ${path}${url.search}` });
 }) as typeof fetch;
@@ -453,6 +483,73 @@ test("covers shown on the profile weigh up to 5 MB; on the PC, any size", async 
   assert.equal((await people.setShowcase(me, [doc.id])).length, 1, "lighter: it goes in");
   assert.throws(() => people.checkShownCover(me, "document", doc.id, 6 * 1024 * 1024), /sacá el documento de tu perfil/);
   assert.doesNotThrow(() => people.checkShownCover(me, "folder", folder.id, 6 * 1024 * 1024), "a folder not shown takes any cover");
+});
+
+test("Steam and Discord: on the profile for everyone, hidden or removed from here; what others write is checked", async () => {
+  const { localUser } = await import("../../src/server/session");
+  const store = await import("../../src/server/connections/store");
+  const show = await import("../../src/app/api/connections/[id]/profile/route");
+  const unlink = await import("../../src/app/api/connections/[id]/route");
+  const me = localUser();
+  const mine = () => cloud.linked.filter((l) => l.user_id === ME);
+
+  store.saveConnection(me.id, "steam", {
+    accountId: "76561198000000001",
+    accountName: "slim",
+    accountUrl: "https://steamcommunity.com/id/slim/",
+    avatarUrl: "https://avatars.steamstatic.com/abc_full.jpg",
+    scope: "openid",
+  });
+  await call(show.PUT as Handler, "/api/connections/steam/profile", "PUT", { show: true }, "steam");
+  assert.deepEqual(
+    mine().map((l) => [l.provider, l.account_id, l.account_name, l.account_url, l.avatar_url, l.shown]),
+    [["steam", "76561198000000001", "slim", "https://steamcommunity.com/id/slim/", "https://avatars.steamstatic.com/abc_full.jpg", true]],
+  );
+
+  // Hidden: it stays linked but others don't see it; shown again, they do.
+  await call(show.PUT as Handler, "/api/connections/steam/profile", "PUT", { show: false }, "steam");
+  assert.equal(mine()[0].shown, false);
+  await call(show.PUT as Handler, "/api/connections/steam/profile", "PUT", { show: true }, "steam");
+  assert.equal(mine()[0].shown, true);
+
+  // Linked before 0.4.6 (never went up): the next sync takes it.
+  const { syncCloudProfile } = await import("../../src/server/cloud/people");
+  const { setPreference } = await import("../../src/server/workspace");
+  cloud.linked = [];
+  setPreference(me, "cloud.linked", "0");
+  await syncCloudProfile(me);
+  assert.equal(mine().length, 1);
+
+  // Unlinked here: gone there too.
+  await call(unlink.DELETE as Handler, "/api/connections/steam", "DELETE", undefined, "steam");
+  assert.equal(mine().length, 0);
+
+  // An account that another profile already has: this one doesn't show it, and nothing breaks.
+  cloud.linked.push({ user_id: CAR, provider: "discord", account_id: "999", account_name: "carla", account_url: "https://discord.com/users/999", avatar_url: null, shown: true });
+  store.saveConnection(me.id, "discord", { accountId: "999", accountName: "otra", accountUrl: "https://discord.com/users/999", avatarUrl: null, scope: "identify" });
+  const ok = await call(show.PUT as Handler, "/api/connections/discord/profile", "PUT", { show: true }, "discord");
+  assert.equal(ok.status, 200);
+  assert.equal(mine().length, 0);
+  store.deleteConnection(me.id, "discord");
+
+  // Beatriz's, from her PC: seen here, with links only to Steam or Discord and photos from their sites.
+  cloud.linked.push(
+    { user_id: BEA, provider: "steam", account_id: "7656", account_name: "bea", account_url: "https://steamcommunity.com/profiles/7656", avatar_url: "https://avatars.akamai.steamstatic.com/b.jpg", shown: true },
+    { user_id: BEA, provider: "discord", account_id: "42", account_name: "bea\u0007", account_url: "https://evil.example/x", avatar_url: "https://evil.example/b.png", shown: true },
+  );
+  const person = await import("../../src/app/api/people/[id]/route");
+  const bea = await call<{ connections: unknown[] }>(person.GET as Handler, `/api/people/${BEA}`, "GET", undefined, BEA);
+  assert.deepEqual(bea.data.connections, [
+    { id: "steam", name: "bea", url: "https://steamcommunity.com/profiles/7656", avatarUrl: "https://avatars.akamai.steamstatic.com/b.jpg" },
+    { id: "discord", name: "bea", url: null, avatarUrl: null },
+  ]);
+  cloud.linked.find((l) => l.user_id === BEA && l.provider === "discord")!.shown = false;
+  const hidden = await call<{ connections: { id: string }[] }>(person.GET as Handler, `/api/people/${BEA}`, "GET", undefined, BEA);
+  assert.deepEqual(hidden.data.connections.map((c) => c.id), ["steam"], "the one she hid doesn't show");
+
+  // Carla is private and not followed: nothing of hers.
+  const carla = await call<{ connections: unknown[]; canSee: boolean }>(person.GET as Handler, `/api/people/${CAR}`, "GET", undefined, CAR);
+  if (!carla.data.canSee) assert.deepEqual(carla.data.connections, []);
 });
 
 test("closing the session: the entrance again (the documents stay on the PC)", async () => {

@@ -13,6 +13,7 @@ import { cloudEnabled } from "./config";
 import { CLOUD_PROVIDER } from "./gate";
 import { type ProfilePart, cloudShownFile, deleteCloudFile, fileName, uploadProfileImage } from "./files";
 import { MAX_DOC_BYTES } from "./publish";
+import { cloudLinkedAccounts, pushLinkedAccounts } from "./linked";
 import { CloudError, cloudRequest } from "./request";
 import { cloudSession } from "./session";
 
@@ -24,8 +25,8 @@ import { cloudSession } from "./session";
  * rules as social.ts. Ids in the cloud are UUIDs; local ids never are, so routes tell them apart.
  *
  * The photo, banner and background chosen in Miiseik live in R2 (files.ts); without a photo of
- * their own, a person shows their Google account's (the database sets it). Not yet in the cloud:
- * Favoritos and the folders shown on the profile.
+ * their own, a person shows their Google account's (the database sets it). Favoritos and the
+ * folders shown go up from their PC (publish.ts); Steam and Discord too (linked.ts).
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -206,7 +207,7 @@ export async function cloudPublicProfile(user: User, id: string): Promise<Public
     requestsMe: rel.requestsMe.has(p.id),
     blockedByMe,
     pendingRequests: me ? await pendingRequests(token, uid) : 0,
-    connections: [],
+    connections: canSee ? await cloudLinkedAccounts(token, p.id) : [],
     showcase: canSee ? await cloudShowcase(token, p.id) : [],
   };
 }
@@ -500,7 +501,7 @@ async function pushProfileImages(user: User): Promise<Record<`${ProfilePart}_key
   return keys;
 }
 
-/** Name, public or private, bio, photo, banner and background: from this PC to the cloud, where others see them. */
+/** Name, public or private, bio, photo, banner, background, Steam and Discord: from this PC to the cloud, where others see them. */
 export async function pushCloudProfile(user: User): Promise<void> {
   const { token, uid } = await cloudSession(user);
   const images = await pushProfileImages(user);
@@ -523,6 +524,14 @@ export async function pushCloudProfile(user: User): Promise<void> {
   const bio = (getPreference(user, "profile.bio") ?? "").slice(0, 300);
   const updated = await cloudRequest<unknown[]>(`/rest/v1/profile_details?user_id=eq.${uid}&select=user_id`, { method: "PATCH", token, body: { bio }, prefer: "return=representation" });
   if (!updated?.length) await cloudRequest("/rest/v1/profile_details", { method: "POST", token, body: { user_id: uid, bio }, prefer: "return=minimal" });
+  // Steam and Discord (0.4.6): if only this part fails, the rest is up and it's tried again later.
+  try {
+    await pushLinkedAccounts(user, token, uid);
+    setPreference(user, "cloud.linked", "1");
+  } catch (e) {
+    setPreference(user, "cloud.linked", "0");
+    console.warn("[cloud] Steam/Discord en el perfil:", e instanceof Error ? e.message : e);
+  }
   db().prepare("DELETE FROM preferences WHERE user_id = ? AND key = 'cloud.dirty'").run(user.id);
   // Since 0.3.1 the images go up too: once done, a profile from before doesn't need it again.
   setPreference(user, "cloud.images", "1");
@@ -548,5 +557,5 @@ export async function pushCloudProfileOrLater(user: User): Promise<void> {
 /** A change that couldn't go up (no internet), or a profile whose images never went up: now. */
 export async function syncCloudProfile(user: User): Promise<void> {
   if (!cloudPeople(user) || pushing.has(user.id)) return;
-  if (getPreference(user, "cloud.dirty") === "1" || getPreference(user, "cloud.images") !== "1") await pushCloudProfileOrLater(user);
+  if (getPreference(user, "cloud.dirty") === "1" || getPreference(user, "cloud.images") !== "1" || getPreference(user, "cloud.linked") !== "1") await pushCloudProfileOrLater(user);
 }
