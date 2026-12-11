@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { SettingsLink } from "../settingsNav";
 import { APP_NAME } from "@/shared/brand";
 import type { ProfileDTO } from "@/shared/types";
@@ -34,8 +35,12 @@ export function Avatar({ profile, size }: { profile: ProfileDTO; size: number })
   );
 }
 
-/** The circle at the top right: the profile photo, and a panel with everything about the profile. */
+/**
+ * The circle at the top right: the profile photo, and a panel with everything about the profile.
+ * One click opens the panel; two clicks go straight to your profile.
+ */
 export function ProfileButton() {
+  const router = useRouter();
   const { session, setProfile } = useWorkspace();
   const toast = useToast();
   const { confirmWithPin, pinDialog } = usePinConfirm();
@@ -86,8 +91,14 @@ export function ProfileButton() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Perfil de ${session.profile.displayName}`}
-        title={session.profile.displayName}
-        onClick={() => {
+        title={`${session.profile.displayName} · doble clic: ver tu perfil`}
+        onClick={(e) => {
+          // The second click of a double click: to the profile (the panel the first one opened closes).
+          if (e.detail >= 2) {
+            setOpen(false);
+            router.push("/perfil");
+            return;
+          }
           setOpen((o) => !o);
           setEditing(false);
           setName(session.profile.displayName);
@@ -147,45 +158,50 @@ export function ProfileButton() {
           <div className="profile__actions">
             <Link href="/perfil" className="btn btn--small btn--primary" onClick={() => setOpen(false)}>Ver mi perfil</Link>
             <SettingsLink section="cuenta" className="btn btn--small" onClick={() => setOpen(false)}>Ajustes</SettingsLink>
-            {session.desktop && session.cloud.required && session.cloud.connected && (
-              <a href="/entrar?cambiar=1" className="btn btn--small">Cambiar de cuenta</a>
-            )}
             {session.guest && (
               <a href="/entrar?cambiar=1" className="btn btn--small">Entrar con Google</a>
             )}
-            {signedIn && (
-              <button
-                type="button"
-                className="btn btn--small"
-                onClick={async () => {
-                  if (sync.hasPending() && !window.confirm(`Hay cambios que todavía no se subieron a ${storageName(session)}. Se subirán la próxima vez que entres desde este navegador. ¿Cerrar sesión?`)) return;
-                  await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
-                  window.location.href = "/login";
-                }}
-              >
-                Cerrar sesión
-              </button>
-            )}
-            {!signedIn && session.cloud.required && session.cloud.connected && (
-              <button
-                type="button"
-                className="btn btn--small"
-                onClick={async () => {
-                  if (!window.confirm(`¿Cerrar sesión? Para volver a usar ${APP_NAME} vas a tener que entrar con Google de nuevo. Tus documentos siguen en esta PC.`)) return;
-                  try {
-                    const done = await confirmWithPin({ title: "Cerrar sesión", confirmText: "Cerrar sesión" }, async (pin) => {
-                      await api("/api/social", { method: "DELETE", json: { pin } });
-                    });
-                    if (done) window.location.href = "/entrar";
-                  } catch (err) {
-                    toast.error(errorMessage(err));
-                  }
-                }}
-              >
-                Cerrar sesión
-              </button>
-            )}
           </div>
+          {(signedIn || (session.cloud.required && session.cloud.connected)) && (
+            <div className="profile__leave">
+              {session.desktop && session.cloud.required && session.cloud.connected && (
+                <a href="/entrar?cambiar=1" className="btn btn--small">Cambiar de cuenta</a>
+              )}
+              {signedIn && (
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  onClick={async () => {
+                    const ask = sync.hasPending() ? `Hay cambios que todavía no se subieron a ${storageName(session)}. Se subirán la próxima vez que entres desde este navegador. ¿Cerrar sesión?` : "¿Cerrar sesión?";
+                    if (!window.confirm(ask)) return;
+                    await api("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+                    window.location.href = "/login";
+                  }}
+                >
+                  Cerrar sesión
+                </button>
+              )}
+              {!signedIn && session.cloud.required && session.cloud.connected && (
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  onClick={async () => {
+                    if (!window.confirm(`¿Cerrar sesión? Para volver a usar ${APP_NAME} vas a tener que entrar con Google de nuevo. Tus documentos siguen en esta PC.`)) return;
+                    try {
+                      const done = await confirmWithPin({ title: "Cerrar sesión", confirmText: "Cerrar sesión" }, async (pin) => {
+                        await api("/api/social", { method: "DELETE", json: { pin } });
+                      });
+                      if (done) window.location.href = "/entrar";
+                    } catch (err) {
+                      toast.error(errorMessage(err));
+                    }
+                  }}
+                >
+                  Cerrar sesión
+                </button>
+              )}
+            </div>
+          )}
           <input
             ref={fileInput}
             type="file"

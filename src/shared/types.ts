@@ -186,6 +186,28 @@ export interface FollowRequestDTO extends PersonDTO {
   requestedAt: number;
 }
 
+/** One notice in the inbox (the bell at the top right). */
+export interface InboxItemDTO {
+  id: string;
+  /** follow: started following you · request: asks to · comment: on a document you show · reply: to a comment of yours. */
+  kind: "follow" | "request" | "comment" | "reply";
+  at: number;
+  person: { id: string; name: string; username: string; avatarUrl: string | null };
+  /** Where a click takes you: their profile, or the document in the reading view. */
+  href: string;
+  docTitle?: string;
+  text?: string;
+}
+
+export interface InboxDTO {
+  /** False without the cloud (no Google account on this PC): no bell. */
+  available: boolean;
+  items: InboxItemDTO[];
+  /** Up to when everything counts as seen, on this PC (ms). */
+  seenAt: number;
+  unread: number;
+}
+
 export type ReportReason = "spam" | "acoso" | "inapropiado" | "suplantacion" | "otro";
 
 /** A report, as the administrator sees it. */

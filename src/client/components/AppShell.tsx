@@ -11,6 +11,7 @@ import { sync, useSyncStates } from "../editor/sync";
 import { SETTINGS_PARAM, settingsHref, withoutSettings, type SettingsSection } from "../settingsNav";
 import { SettingsDialog } from "../views/SettingsView";
 import { DeviceGate } from "./DeviceGate";
+import { InboxButton } from "./Inbox";
 import { PeopleList } from "./People";
 import { ProfileButton } from "./Profile";
 import { ProfileSetup } from "./ProfileSetup";
@@ -114,7 +115,10 @@ function TopBar() {
   const what = withPeople ? "documentos, carpetas y personas" : "documentos y carpetas";
   return (
     <header className="topbar">
-      <Link href="/" className="topbar__brand">{APP_NAME}</Link>
+      <div className="topbar__brand-wrap">
+        <BackButton />
+        <Link href="/" className="topbar__brand">{APP_NAME}</Link>
+      </div>
       <form className="topbar__search" role="search" onSubmit={submit} ref={form}>
         <label htmlFor="buscar" className="visually-hidden">Buscar {what}</label>
         <input
@@ -146,9 +150,95 @@ function TopBar() {
           </Link>
         )}
         <GlobalSyncStatus />
+        <InboxButton />
         <ProfileButton />
       </div>
     </header>
+  );
+}
+
+/** Pages that are not "inside" the app: going back never lands on them. */
+const OUTSIDE = /^\/(entrar|login|bloqueo|api)(\/|$)/;
+
+interface NavigationLike {
+  canGoBack?: boolean;
+  currentEntry?: { index: number } | null;
+  entries?: () => { url: string | null }[];
+  addEventListener?: (type: string, fn: () => void) => void;
+  removeEventListener?: (type: string, fn: () => void) => void;
+}
+
+/** Whether there is a page of the app to go back to (not the loading screen, the entrance or the PIN). */
+function canGoBack(): boolean {
+  const nav = (window as unknown as { navigation?: NavigationLike }).navigation;
+  if (nav?.currentEntry && nav.entries) {
+    const prev = nav.entries()[nav.currentEntry.index - 1];
+    if (!prev?.url) return false;
+    try {
+      const u = new URL(prev.url);
+      return u.origin === window.location.origin && !OUTSIDE.test(u.pathname);
+    } catch {
+      return false;
+    }
+  }
+  return window.history.length > 1;
+}
+
+/**
+ * «←» at the top left: back to the page before (a follower's profile → the list of followers it was
+ * opened from, a folder → Inicio…), like a browser. In the desktop app the mouse's side buttons and
+ * Alt+← / Alt+→ do the same (a browser already does it by itself).
+ */
+function BackButton() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const { session } = useWorkspace();
+  const [can, setCan] = useState(false);
+  const query = params.toString();
+  useEffect(() => {
+    setCan(canGoBack());
+    const nav = (window as unknown as { navigation?: NavigationLike }).navigation;
+    const update = () => setCan(canGoBack());
+    nav?.addEventListener?.("currententrychange", update);
+    return () => nav?.removeEventListener?.("currententrychange", update);
+  }, [pathname, query]);
+  useEffect(() => {
+    if (!session.desktop) return;
+    const back = () => canGoBack() && router.back();
+    const onMouse = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        back();
+      } else if (e.button === 4) {
+        e.preventDefault();
+        router.forward();
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        back();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        router.forward();
+      }
+    };
+    window.addEventListener("mouseup", onMouse);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mouseup", onMouse);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [router, session.desktop]);
+  return (
+    <button type="button" className="btn btn--icon topbar__back" disabled={!can} onClick={() => router.back()} aria-label="Atrás" title="Atrás (Alt+←)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M19 12H5" />
+        <path d="M12 19l-7-7 7-7" />
+      </svg>
+    </button>
   );
 }
 

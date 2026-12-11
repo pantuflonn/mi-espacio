@@ -52,6 +52,9 @@ const cloud = {
   fileGets: 0,
   // Steam and Discord on each profile (0.4.6): each PC writes its own; seen if the profile can be seen.
   linked: [] as { user_id: string; provider: string; account_id: string; account_name: string; account_url: string | null; avatar_url: string | null; shown: boolean }[],
+  // Documents shown on profiles and their comments (0.4.7: the inbox reads them).
+  docs: [] as { id: string; owner_id: string; local_id: string; title: string }[],
+  comments: [] as { id: string; doc_id: string; author_id: string; parent_id: string | null; body: string; created_at: string; deleted_at: string | null }[],
 };
 const sha = (b: Buffer) => crypto.createHash("sha256").update(b).digest("hex").slice(0, 32);
 const keyOf = (p: Profile | undefined) => p as (Profile & { avatar_key?: string | null; banner_key?: string | null; background_key?: string | null }) | undefined;
@@ -250,6 +253,31 @@ globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
     if (taken(body.account_id)) return respond(409, { code: "23505", message: "duplicate key value violates unique constraint \"linked_accounts_provider_account_id_key\"" });
     cloud.linked.push({ user_id: me, provider, account_id: String(body.account_id), account_name: String(body.account_name), account_url: (body.account_url as string) ?? null, avatar_url: (body.avatar_url as string) ?? null, shown: body.shown !== false });
     return respond(201);
+  }
+  if (path === "/rest/v1/doc_comments" && method === "GET") {
+    assert.equal(url.searchParams.get("deleted_at"), "is.null", "deleted comments never come");
+    let rows = cloud.comments.filter((c) => !c.deleted_at);
+    const author = url.searchParams.get("author_id") ?? "";
+    if (author.startsWith("eq.")) rows = rows.filter((c) => c.author_id === author.slice(3));
+    if (author.startsWith("neq.")) rows = rows.filter((c) => c.author_id !== author.slice(4));
+    const owner = url.searchParams.get("doc.owner_id");
+    if (owner) rows = rows.filter((c) => cloud.docs.find((d) => d.id === c.doc_id)?.owner_id === owner.replace(/^eq\./, ""));
+    const parent = url.searchParams.get("parent_id");
+    if (parent) {
+      const ids = parent.replace(/^in\.\(|\)$/g, "").split(",");
+      rows = rows.filter((c) => c.parent_id && ids.includes(c.parent_id));
+    }
+    rows = [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (url.searchParams.get("select") === "id") return respond(200, rows.map((c) => ({ id: c.id })));
+    // Row Level Security: the author of someone blocked (either way) doesn't come.
+    const blocked = (id: string) => cloud.blocks.some((b) => (b.blocker_id === me && b.blocked_id === id) || (b.blocker_id === id && b.blocked_id === me));
+    return respond(
+      200,
+      rows.map((c) => {
+        const d = cloud.docs.find((x) => x.id === c.doc_id);
+        return { id: c.id, doc_id: c.doc_id, parent_id: c.parent_id, body: c.body, created_at: c.created_at, author: blocked(c.author_id) ? null : pick(cloud.profiles.get(c.author_id)), doc: d ? { owner_id: d.owner_id, local_id: d.local_id, title: d.title } : null };
+      }),
+    );
   }
   return respond(404, { message: `no simulado: ${method} ${path}${url.search}` });
 }) as typeof fetch;
@@ -550,6 +578,67 @@ test("Steam and Discord: on the profile for everyone, hidden or removed from her
   // Carla is private and not followed: nothing of hers.
   const carla = await call<{ connections: unknown[]; canSee: boolean }>(person.GET as Handler, `/api/people/${CAR}`, "GET", undefined, CAR);
   if (!carla.data.canSee) assert.deepEqual(carla.data.connections, []);
+});
+
+test("inbox: new followers, requests, comments on what you show and answers to your comments; seen on this PC", async () => {
+  type Inbox = { available: boolean; unread: number; seenAt: number; items: { id: string; kind: string; at: number; href: string; docTitle?: string; text?: string; person: { id: string; name: string } }[] };
+  const { localUser } = await import("../../src/server/session");
+  const inbox = await import("../../src/app/api/inbox/route");
+  const seen = await import("../../src/app/api/inbox/seen/route");
+  const later = (s: number) => new Date(Date.now() + s * 1000).toISOString();
+  const first = await call<Inbox>(inbox.GET as Handler, "/api/inbox");
+  assert.equal(first.status, 200);
+  assert.equal(first.data.available, true);
+  assert.deepEqual(first.data.items.map((i) => [i.kind, i.person.id]), [["follow", BEA]], "Beatriz started following (her request was accepted before)");
+  assert.equal(first.data.items[0].href, `/perfil/${BEA}`);
+  assert.equal(first.data.unread, 1);
+
+  const D1 = "d1111111-1111-4111-8111-111111111111";
+  const D2 = "d2222222-2222-4222-8222-222222222222";
+  const [C1, C2, C3, C4, C5] = ["c1", "c2", "c3", "c4", "c5"].map((x) => `${x}000000-0000-4000-8000-000000000000`);
+  cloud.requests.push({ requester_id: CAR, target_id: ME, created_at: later(10) });
+  cloud.docs.push({ id: D1, owner_id: ME, local_id: "doc-local-1", title: "Mi reseña" }, { id: D2, owner_id: BEA, local_id: "otro", title: "Lo de Bea" });
+  cloud.comments.push(
+    { id: C1, doc_id: D1, author_id: BEA, parent_id: null, body: "Muy\n  bueno", created_at: later(20), deleted_at: null },
+    { id: C2, doc_id: D2, author_id: ME, parent_id: null, body: "mío", created_at: later(30), deleted_at: null },
+    { id: C3, doc_id: D2, author_id: CAR, parent_id: C2, body: "te respondo", created_at: later(40), deleted_at: null },
+    { id: C4, doc_id: D1, author_id: BEA, parent_id: null, body: "lo borró", created_at: later(50), deleted_at: later(51) },
+    { id: C5, doc_id: D1, author_id: ME, parent_id: null, body: "en el mío, yo", created_at: later(60), deleted_at: null },
+  );
+  const all = await call<Inbox>(inbox.GET as Handler, "/api/inbox");
+  assert.deepEqual(all.data.items.map((i) => [i.kind, i.person.id]), [["reply", CAR], ["comment", BEA], ["request", CAR], ["follow", BEA]], "newest first; your own and deleted comments don't show");
+  const [reply, comment] = all.data.items;
+  assert.equal(reply.href, `/perfil/${BEA}/leer/${D2}`, "someone else's document: cloud ids");
+  assert.equal(reply.docTitle, "Lo de Bea");
+  assert.equal(comment.href, `/perfil/${localUser().id}/leer/doc-local-1`, "yours: its id on this PC");
+  assert.equal(comment.text, "Muy bueno", "on one line");
+  assert.equal(all.data.unread, 4);
+
+  const newest = Math.max(...all.data.items.map((i) => i.at));
+  const marked = await call<{ seenAt: number }>(seen.POST as Handler, "/api/inbox/seen", "POST", { upTo: newest });
+  assert.equal(marked.data.seenAt, newest);
+  assert.equal((await call<Inbox>(inbox.GET as Handler, "/api/inbox")).data.unread, 0);
+  // Seen can't go back in time.
+  await call(seen.POST as Handler, "/api/inbox/seen", "POST", { upTo: 5 });
+  assert.equal((await call<Inbox>(inbox.GET as Handler, "/api/inbox")).data.seenAt, newest);
+
+  // A new answer: one new. Someone blocked: the database hides them, so they don't show.
+  cloud.comments.push({ id: "c6000000-0000-4000-8000-000000000000", doc_id: D1, author_id: BEA, parent_id: C5, body: "¡gracias!", created_at: later(70), deleted_at: null });
+  const one = await call<Inbox>(inbox.GET as Handler, "/api/inbox");
+  assert.equal(one.data.unread, 1);
+  assert.equal(one.data.items[0].kind, "reply", "an answer on your own document says so");
+  cloud.blocks.push({ blocker_id: ME, blocked_id: CAR, created_at: later(80) });
+  const noCarla = await call<Inbox>(inbox.GET as Handler, "/api/inbox");
+  assert.ok(!noCarla.data.items.some((i) => i.kind !== "request" && i.person.id === CAR), "her comments are gone");
+  cloud.blocks = cloud.blocks.filter((b) => b.blocked_id !== CAR);
+
+  // Without internet: «try later», not an error in the log.
+  cloud.offline = true;
+  const off = await call<{ error: string }>(inbox.GET as Handler, "/api/inbox");
+  cloud.offline = false;
+  assert.equal(off.status, 503);
+  assert.equal(off.data.error, "cloud_unreachable");
+  cloud.requests = cloud.requests.filter((r) => r.requester_id !== CAR);
 });
 
 test("closing the session: the entrance again (the documents stay on the PC)", async () => {

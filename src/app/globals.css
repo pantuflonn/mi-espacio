@@ -311,6 +311,7 @@ dialog.modal::backdrop { background: rgba(0,0,0,.35); }
   .shell { grid-template-rows: auto 1fr; }
   .topbar { flex-wrap: wrap; padding: 8px; height: auto; }
   .topbar__brand { min-width: 0; }
+  .topbar__brand-wrap { min-width: 0; }
   .shell--editor { grid-template-rows: 1fr; }
   .editor-bar { flex-wrap: wrap; }
   .page { padding: 16px 12px 40px; }
@@ -339,6 +340,39 @@ dialog.modal::backdrop { background: rgba(0,0,0,.35); }
 .profile__facts dt { font-size: 12px; color: var(--fg-muted); }
 .profile__facts dd { margin: 0; overflow: hidden; text-overflow: ellipsis; }
 .profile__actions { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
+
+/* «Cerrar sesión» apart, at the bottom of the panel, so a quick click on the photo can't land on it. */
+.profile__leave { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 10px; }
+.profile__leave button.btn { color: var(--danger); }
+
+/* ---------- back (top left) ---------- */
+.topbar__back { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--fg); flex-shrink: 0; }
+.topbar__back:hover:not(:disabled) { background: var(--bg-hover); }
+.topbar__back:disabled { opacity: .3; cursor: default; }
+.shell--clear-top .topbar__back { background: var(--bg); box-shadow: 0 0 0 1px var(--border); }
+.topbar__brand-wrap { display: flex; align-items: center; gap: 6px; min-width: calc(var(--sidebar-w) - 16px); }
+.topbar__brand-wrap .topbar__brand { min-width: 0; }
+
+/* ---------- inbox (the bell, top right) ---------- */
+.inbox { position: relative; }
+.inbox__button { position: relative; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: var(--fg); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.inbox__button:hover, .inbox__button[aria-expanded="true"] { background: var(--bg-hover); }
+.shell--clear-top .inbox__button { background: var(--bg); box-shadow: 0 0 0 1px var(--border); }
+.inbox__count { position: absolute; top: -2px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5484d; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
+.inbox__panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: min(380px, calc(100vw - 24px)); max-height: min(520px, calc(100vh - 80px)); overflow-y: auto; background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow); padding: 8px 0; }
+.inbox__head { font-weight: 600; padding: 6px 16px 10px; border-bottom: 1px solid var(--border); }
+.inbox__empty { margin: 0; padding: 16px; color: var(--fg-muted); font-size: 14px; }
+.inbox__list { list-style: none; margin: 0; padding: 0; }
+.inbox__item { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border); }
+.inbox__item:last-child { border-bottom: 0; }
+.inbox__item--new { background: color-mix(in srgb, var(--brand) 10%, transparent); box-shadow: inset 3px 0 0 var(--brand); }
+.inbox__go { display: flex; gap: 10px; align-items: flex-start; width: 100%; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.inbox__go:hover strong { text-decoration: underline; }
+.inbox__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; }
+.inbox__text > span:first-child { overflow-wrap: anywhere; }
+.inbox__quote { color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox__text small { color: var(--fg-muted); font-size: 12px; }
+.inbox__actions { display: flex; gap: 6px; padding-left: 44px; }
 
 /* ---------- settings ---------- */
 .settings { max-width: 820px; }

@@ -50,6 +50,7 @@ export function FollowListModal({
   profileId,
   isMe,
   initial,
+  onTab,
   onClose,
   onChanged,
 }: {
@@ -57,6 +58,8 @@ export function FollowListModal({
   profileId: string;
   isMe: boolean;
   initial: "followers" | "following";
+  /** The tab changed (the profile keeps it in the address). */
+  onTab?: (tab: "followers" | "following") => void;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -79,8 +82,8 @@ export function FollowListModal({
   return (
     <Modal open={open} title={tab === "followers" ? "Seguidores" : "Seguidos"} onClose={onClose} footer={<button type="button" className="btn" onClick={onClose}>Cerrar</button>}>
       <div className="tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === "followers"} className="tabs__tab" onClick={() => setTab("followers")}>Seguidores</button>
-        <button type="button" role="tab" aria-selected={tab === "following"} className="tabs__tab" onClick={() => setTab("following")}>Seguidos</button>
+        <button type="button" role="tab" aria-selected={tab === "followers"} className="tabs__tab" onClick={() => (setTab("followers"), onTab?.("followers"))}>Seguidores</button>
+        <button type="button" role="tab" aria-selected={tab === "following"} className="tabs__tab" onClick={() => (setTab("following"), onTab?.("following"))}>Seguidos</button>
       </div>
       {error && <div className="notice notice--error">{error}</div>}
       {!people && !error && <p>Cargando…</p>}
@@ -88,7 +91,7 @@ export function FollowListModal({
       {people && people.length > 0 && (
         <PeopleList
           people={people}
-          onNavigate={onClose}
+          onNavigate={onTab ? undefined : onClose}
           actions={
             isMe && tab === "followers"
               ? (p) => (

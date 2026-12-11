@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ProfileDTO, PublicProfileDTO } from "@/shared/types";
 import { PROFILE_FILE_MAX_BYTES, PROFILE_VIDEO_MAX_SECONDS, isProfileVideo, megabytes } from "@/shared/limits";
 import { api, errorMessage } from "../api";
@@ -90,7 +90,23 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
   const [bio, setBio] = useState(profile.bio);
   const [isPrivate, setIsPrivate] = useState(profile.private);
   const [busy, setBusy] = useState(false);
-  const [list, setList] = useState<"followers" | "following" | null>(null);
+  // The open list (followers / following) is in the address (`?lista=`): after opening someone from
+  // it, «←» comes back to the profile with the list still open, to keep going through it.
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const listParam = params.get("lista");
+  const list = !profile.canSee ? null : listParam === "seguidores" ? "followers" : listParam === "seguidos" ? "following" : null;
+  const setList = useCallback(
+    (which: "followers" | "following" | null) => {
+      const next = new URLSearchParams(params.toString());
+      if (which) next.set("lista", which === "followers" ? "seguidores" : "seguidos");
+      else next.delete("lista");
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [params, pathname, router],
+  );
   const [requests, setRequests] = useState(false);
   const [lookOpen, setLookOpen] = useState<LookPart | null>(null);
   const bannerTone = useTone(profile.bannerUrl, profile.bannerColor, profile.bannerVideo);
@@ -335,6 +351,7 @@ function ProfileCard({ profile, onChanged, onReload }: { profile: PublicProfileD
         profileId={profile.id}
         isMe={profile.isMe}
         initial={list ?? "followers"}
+        onTab={setList}
         onClose={() => setList(null)}
         onChanged={() => void onReload()}
       />
