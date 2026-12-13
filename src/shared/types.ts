@@ -55,8 +55,8 @@ export interface DocumentDTO {
   size: number;
   /** WordCraft edits it (text documents). */
   editable: boolean;
-  /** text: WordCraft · tierlist: the app's tierlist editor · file: shown only (PDF, PNG). */
-  kind: "text" | "tierlist" | "file";
+  /** text: WordCraft · tierlist / pizarra: the app's own editors · file: shown only (PDF, PNG). */
+  kind: "text" | "tierlist" | "pizarra" | "file";
   keepsFormatting: boolean;
   contentVersion: number;
   hasCover: boolean;

@@ -15,8 +15,9 @@ import { useCoverPicker } from "../components/useCoverPicker";
 import { useSortable } from "../components/useSortable";
 import { placeOf, useWorkspace } from "../components/Workspace";
 import { trashWords, undoAction } from "../papelera";
+import { COVER_EVENT } from "../pizarra/events";
 
-const ACCEPT = ".docx,.docm,.dotx,.dotm,.doc,.dot,.odt,.ott,.fodt,.rtf,.txt,.md,.html,.htm,.tex,.pdf,.tierlist";
+const ACCEPT = ".docx,.docm,.dotx,.dotm,.doc,.dot,.odt,.ott,.fodt,.rtf,.txt,.md,.html,.htm,.tex,.pdf,.tierlist,.pizarra";
 
 /**
  * Inside a folder: where it is (Inicio › Facultad › Cálculos), the folders inside it (they show only
@@ -65,6 +66,12 @@ export function FolderView({ id }: { id: string }) {
     void reloadFolders();
   }, [load, reloadFolders]);
   const cover = useCoverPicker(refresh);
+  // A pizarra just left puts its cover a moment later (PizarraEditor): shown when it arrives.
+  useEffect(() => {
+    const onCover = () => void load();
+    window.addEventListener(COVER_EVENT, onCover);
+    return () => window.removeEventListener(COVER_EVENT, onCover);
+  }, [load]);
 
   const reorder = useCallback(
     async (next: string[]) => {

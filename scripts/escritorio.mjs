@@ -53,6 +53,7 @@ if (!args.has("--sin-compilar")) {
   paso("Compilando el servidor (Next.js standalone)");
   fs.rmSync(path.join(ROOT, DIST), { recursive: true, force: true });
   correr(path.join(ROOT, "scripts", "build-sw.mjs"), []);
+  correr(path.join(ROOT, "scripts", "excalidraw-fuentes.mjs"), []);
   correr(path.join(ROOT, "node_modules", "next", "dist", "bin", "next"), ["build"], {
     MI_ESPACIO_STANDALONE: "1",
     NEXT_DIST_DIR: DIST,

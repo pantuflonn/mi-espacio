@@ -5,6 +5,7 @@ import { randomId } from "./crypto";
 import { db, now, transaction } from "./db";
 import { blankDocx } from "./docx-template";
 import { APP_EDITED, EDITABLE, KEEPS_EVERYTHING, STORABLE, cleanName, docKind, isEmptyDocument, mimeFor, splitName } from "./formats";
+import { PIZARRA_EXT, blankPizarraBytes, parsePizarra } from "@/shared/pizarra";
 import { TIERLIST_EXT, blankTierlistBytes, unpackTierlist } from "@/shared/tierlist";
 import { HttpError, badRequest, notFound } from "./http";
 import type { User } from "./session";
@@ -551,15 +552,15 @@ function insertDocument(user: User, folderId: string, title: string, ext: string
   return getDocument(user, id);
 }
 
-/** A new, empty document in this folder: a .docx, or a tierlist with the usual rows (`kind: "tierlist"`). */
+/** A new, empty document in this folder: a .docx, a tierlist with the usual rows (`kind: "tierlist"`) or a blank pizarra (`kind: "pizarra"`). */
 export async function createBlankDocument(user: User, folderId: string, rawTitle: unknown, kind: unknown = "text"): Promise<DocumentDTO> {
   const title = requireName(rawTitle, "el documento");
   const folder = getFolderRow(user.id, folderId);
   const ws = await ensureWorkspace(user);
   const id = randomId(12);
   const sort = nextSort("documents", "folder_id = ?", folderId);
-  const ext = kind === "tierlist" ? TIERLIST_EXT : "docx";
-  const bytes = ext === TIERLIST_EXT ? Buffer.from(blankTierlistBytes()) : blankDocx(title);
+  const ext = kind === "tierlist" ? TIERLIST_EXT : kind === "pizarra" ? PIZARRA_EXT : "docx";
+  const bytes = ext === TIERLIST_EXT ? Buffer.from(blankTierlistBytes()) : ext === PIZARRA_EXT ? Buffer.from(blankPizarraBytes()) : blankDocx(title);
   const remote = await ws.storage.createFile(`${title}.${ext}`, mimeFor(ext), bytes, folder.remote_id, { wsRole: "document", wsId: id, wsSort: String(sort) });
   return insertDocument(user, folderId, title, ext, remote, id, sort);
 }
@@ -569,6 +570,7 @@ export async function uploadDocument(user: User, folderId: string, rawFileName: 
   if (!STORABLE.has(ext)) throw badRequest(`Formato no admitido (.${ext || "?"}). Se aceptan: ${[...STORABLE].join(", ")}`);
   if (bytes.length === 0) throw badRequest("El archivo está vacío");
   if (ext === TIERLIST_EXT) checkTierlist(bytes);
+  if (ext === PIZARRA_EXT) checkPizarra(bytes);
   const folder = getFolderRow(user.id, folderId);
   const ws = await ensureWorkspace(user);
   const id = randomId(12);
@@ -663,6 +665,15 @@ function checkTierlist(bytes: Buffer) {
   }
 }
 
+/** The same for a pizarra. */
+function checkPizarra(bytes: Buffer) {
+  try {
+    parsePizarra(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  } catch (e) {
+    throw badRequest(e instanceof Error ? e.message : "La pizarra llegó dañada");
+  }
+}
+
 /**
  * Saves new content with optimistic concurrency: `baseVersion` must be the version the editor
  * opened (or last saved). If another session saved since, or the file changed in Drive outside
@@ -674,6 +685,7 @@ export function saveContent(user: User, id: string, bytes: Buffer, opts: SaveOpt
     if (!EDITABLE.has(row.ext) && !APP_EDITED.has(row.ext) && !opts.fileName) throw badRequest("Este formato no se edita en la aplicación");
     if (bytes.length === 0) throw badRequest("El editor envió un archivo vacío");
     if (row.ext === TIERLIST_EXT) checkTierlist(bytes);
+    if (row.ext === PIZARRA_EXT) checkPizarra(bytes);
     if (opts.baseVersion !== row.content_version) {
       throw new HttpError(409, "conflict", "Otra sesión guardó este documento después de que lo abriste", { currentVersion: row.content_version, reason: "version" });
     }

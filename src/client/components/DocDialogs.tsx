@@ -373,10 +373,10 @@ export function NewDocumentDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreate: (title: string, kind: "text" | "tierlist") => Promise<void>;
+  onCreate: (title: string, kind: "text" | "tierlist" | "pizarra") => Promise<void>;
 }) {
   const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<"text" | "tierlist">("text");
+  const [kind, setKind] = useState<"text" | "tierlist" | "pizarra">("text");
   // A text document (Word) is what's made by default; the other kinds wait behind «Más formatos».
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -407,8 +407,8 @@ export function NewDocumentDialog({
     <Modal open={open} title="Nuevo documento" onClose={onClose}>
       <form onSubmit={submit} data-testid="new-document">
         <label className="field">
-          <span>Nombre {kind === "tierlist" ? "de la tierlist" : "del documento"}</span>
-          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={200} placeholder={kind === "tierlist" ? "Ej.: Mejores películas de 2026" : undefined} />
+          <span>Nombre {kind === "tierlist" ? "de la tierlist" : kind === "pizarra" ? "de la pizarra" : "del documento"}</span>
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={200} placeholder={kind === "tierlist" ? "Ej.: Mejores películas de 2026" : kind === "pizarra" ? "Ej.: Cómo funciona un motor" : undefined} />
         </label>
         <button
           type="button"
@@ -424,7 +424,7 @@ export function NewDocumentDialog({
           {more ? "Menos formatos" : "Más formatos"} <span aria-hidden="true">{more ? "▴" : "▾"}</span>
         </button>
         {more && (
-          <fieldset className="choice-group choice-group--two" id="new-doc-formats">
+          <fieldset className="choice-group choice-group--three" id="new-doc-formats">
             <legend>Formato</legend>
             <label className="choice" data-selected={kind === "text"}>
               <input type="radio" name="tipo-documento" checked={kind === "text"} onChange={() => setKind("text")} />
@@ -438,6 +438,13 @@ export function NewDocumentDialog({
               <span className="choice__text">
                 Tierlist
                 <small>Filas como S, A, B, C, D para ordenar imágenes o nombres.</small>
+              </span>
+            </label>
+            <label className="choice" data-selected={kind === "pizarra"}>
+              <input type="radio" name="tipo-documento" checked={kind === "pizarra"} onChange={() => setKind("pizarra")} />
+              <span className="choice__text">
+                Pizarra
+                <small>Para bocetos, esquemas y explicar ideas, con ecuaciones.</small>
               </span>
             </label>
           </fieldset>

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Espacio de trabajo y archivo digital personal: carpetas, documentos y editor WordCraft, con almacenamiento en Google Drive.",
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/excalidraw-fuentes.mjs && next dev",
     "iniciar": "node scripts/launch.mjs",
     "local": "node scripts/launch.mjs --local",
     "detener": "node scripts/launch.mjs --stop",
@@ -12,7 +12,7 @@
     "instalar-accesos": "node scripts/launch.mjs --install-shortcuts",
     "quitar-accesos": "node scripts/launch.mjs --remove-shortcuts",
     "dev:local": "node scripts/local.mjs",
-    "build": "node scripts/build-sw.mjs && next build",
+    "build": "node scripts/build-sw.mjs && node scripts/excalidraw-fuentes.mjs && next build",
     "start": "next start",
     "sw:build": "node scripts/build-sw.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
@@ -34,7 +34,9 @@
     "node": ">=22.13"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "fflate": "^0.8.3",
+    "mathjax-full": "3.2.2",
     "next": "^16.4.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

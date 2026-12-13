@@ -5,6 +5,8 @@ data/
 .env.local
 public/wordcraft/
 public/wordcraft-lector/
+# Fuentes de la pizarra: se copian de node_modules al compilar (scripts/excalidraw-fuentes.mjs)
+public/excalidraw/
 wordcraft/build/
 *.log
 /.next-prueba/

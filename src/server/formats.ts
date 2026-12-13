@@ -1,4 +1,5 @@
 import { strFromU8, unzipSync } from "fflate";
+import { PIZARRA_EXT, PIZARRA_MIME, pizarraIsEmpty } from "@/shared/pizarra";
 import { TIERLIST_EXT, TIERLIST_MIME, tierlistIsEmpty } from "@/shared/tierlist";
 
 /** Document formats: MIME types, and which ones WordCraft can open and save. */
@@ -22,6 +23,7 @@ export const MIME: Record<string, string> = {
   pdf: "application/pdf",
   png: "image/png",
   [TIERLIST_EXT]: TIERLIST_MIME,
+  [PIZARRA_EXT]: PIZARRA_MIME,
 };
 
 /** Formats WordCraft opens for editing (its File › Open list, apps/wordcraft-web/src/web.rs). */
@@ -30,16 +32,17 @@ export const EDITABLE = new Set(["docx", "docm", "dotx", "dotm", "doc", "dot", "
 /** Formats WordCraft saves back in place without losing formatting (its `keeps_everything`). */
 export const KEEPS_EVERYTHING = new Set(["docx", "docm", "dotx", "dotm", "odt", "ott", "fodt", "rtf"]);
 
-/** Formats the app edits itself, not WordCraft: tierlists (src/shared/tierlist.ts). */
-export const APP_EDITED = new Set([TIERLIST_EXT]);
+/** Formats the app edits itself, not WordCraft: tierlists (src/shared/tierlist.ts) and pizarras (src/shared/pizarra.ts). */
+export const APP_EDITED = new Set([TIERLIST_EXT, PIZARRA_EXT]);
 
 /** Formats that can be stored in a folder: the editable ones, the app's own, plus PDF and PNG (view and download only). */
 export const STORABLE = new Set([...EDITABLE, ...APP_EDITED, "pdf", "png"]);
 
-/** What a document is for the app: text for WordCraft, a tierlist, or a file to view. */
-export function docKind(ext: string): "text" | "tierlist" | "file" {
+/** What a document is for the app: text for WordCraft, a tierlist, a pizarra, or a file to view. */
+export function docKind(ext: string): "text" | "tierlist" | "pizarra" | "file" {
   if (EDITABLE.has(ext)) return "text";
   if (ext === TIERLIST_EXT) return "tierlist";
+  if (ext === PIZARRA_EXT) return "pizarra";
   return "file";
 }
 
@@ -77,6 +80,7 @@ export function isEmptyDocument(bytes: Buffer, ext: string): boolean {
   try {
     if (ext === "txt" || ext === "md") return bytes.toString("utf8").trim().length === 0;
     if (ext === TIERLIST_EXT) return tierlistIsEmpty(new Uint8Array(bytes));
+    if (ext === PIZARRA_EXT) return pizarraIsEmpty(new Uint8Array(bytes));
     if (ext === "docx" || ext === "docm" || ext === "dotx" || ext === "dotm" || ext === "odt" || ext === "ott") {
       if (bytes.length > 50 * 1024 * 1024) return false;
       const part = ext.startsWith("o") ? "content.xml" : "word/document.xml";

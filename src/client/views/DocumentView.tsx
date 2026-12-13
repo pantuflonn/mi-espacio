@@ -12,10 +12,11 @@ import { Menu } from "../components/Menu";
 import { useToast } from "../components/Toasts";
 import { storageName, useWorkspace } from "../components/Workspace";
 import { TierlistEditor } from "../tierlist/TierlistEditor";
+import { PizarraEditor } from "../pizarra/PizarraEditor";
 
 /**
- * A document: WordCraft (in the editor slot) for the formats it edits, the app's own tierlist editor
- * for .tierlist, or the browser's own viewer for PDF and images. The bar above shows where the
+ * A document: WordCraft (in the editor slot) for the formats it edits, the app's own editors for
+ * .tierlist and .pizarra (Excalidraw), or the browser's own viewer for PDF and images. The bar above shows where the
  * document lives and whether it is in Drive.
  */
 export function DocumentView({ id }: { id: string }) {
@@ -86,6 +87,8 @@ export function DocumentView({ id }: { id: string }) {
 
   const sync$ = syncStates[shown.id];
   const isTierlist = shown.kind === "tierlist";
+  const isPizarra = shown.kind === "pizarra";
+  const ownEditor = isTierlist || isPizarra;
   return (
     <div className="editor-page">
       <div className="editor-bar">
@@ -93,7 +96,7 @@ export function DocumentView({ id }: { id: string }) {
           ← {shown.folderName ?? "Carpeta"}
         </Link>
         <span className="editor-bar__title" title={shown.fileName}>{shown.fileName}</span>
-        {shown.editable || isTierlist ? (
+        {shown.editable || ownEditor ? (
           <SaveStatus active={active} sync={sync$} doc={shown} onPlace={shown.storage ? () => setDialog("storage") : undefined} />
         ) : (
           <span className="status">Solo lectura en la app (.{shown.ext})</span>
@@ -176,6 +179,8 @@ export function DocumentView({ id }: { id: string }) {
         <EditorSlot active={active} doc={shown} />
       ) : isTierlist ? (
         <TierlistEditor key={shown.id} doc={shown} flushRef={flushTierlist} />
+      ) : isPizarra ? (
+        <PizarraEditor key={shown.id} doc={shown} flushRef={flushTierlist} />
       ) : (
         <iframe className="viewer-frame" src={`/api/documents/${shown.id}/content`} title={shown.fileName} />
       )}
@@ -186,7 +191,7 @@ export function DocumentView({ id }: { id: string }) {
         doc={shown}
         open={dialog === "history"}
         onClose={() => setDialog(null)}
-        canRestore={(shown.editable || isTierlist) && !active?.editorDirty && !sync.hasPending(shown.id)}
+        canRestore={(shown.editable || ownEditor) && !active?.editorDirty && !sync.hasPending(shown.id)}
         onRestored={async () => {
           // Reopen so the editor shows the restored content.
           if (active) await editor.close({ force: true });

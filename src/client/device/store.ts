@@ -1,5 +1,6 @@
 import { blankDocxBytes } from "@/server/docx-template";
 import { APP_EDITED, EDITABLE, KEEPS_EVERYTHING, STORABLE, cleanName, docKind, mimeFor, splitName } from "@/server/formats";
+import { PIZARRA_EXT, blankPizarraBytes, parsePizarra } from "@/shared/pizarra";
 import { TIERLIST_EXT, blankTierlistBytes, unpackTierlist } from "@/shared/tierlist";
 import type { DocumentDTO, FolderDTO, RevisionDTO, SortMode } from "@/shared/types";
 
@@ -575,7 +576,12 @@ export class DeviceStore {
     return this.lock(async () => {
       const title = requireName(rawTitle, "el documento");
       const m = await this.scan(true);
-      const id = kind === "tierlist" ? await this.addFile(m, folderId, title, TIERLIST_EXT, blankTierlistBytes()) : await this.addFile(m, folderId, title, "docx", blankDocxBytes(title));
+      const id =
+        kind === "tierlist"
+          ? await this.addFile(m, folderId, title, TIERLIST_EXT, blankTierlistBytes())
+          : kind === "pizarra"
+            ? await this.addFile(m, folderId, title, PIZARRA_EXT, blankPizarraBytes())
+            : await this.addFile(m, folderId, title, "docx", blankDocxBytes(title));
       return this.docDTO(id, m.docs[id], m);
     });
   }
@@ -590,6 +596,13 @@ export class DeviceStore {
           unpackTierlist(bytes);
         } catch (e) {
           throw badRequest(e instanceof Error ? e.message : "La tierlist está dañada");
+        }
+      }
+      if (ext === PIZARRA_EXT) {
+        try {
+          parsePizarra(bytes);
+        } catch (e) {
+          throw badRequest(e instanceof Error ? e.message : "La pizarra está dañada");
         }
       }
       const m = await this.scan(true);
@@ -713,6 +726,13 @@ export class DeviceStore {
           unpackTierlist(bytes);
         } catch (e) {
           throw badRequest(e instanceof Error ? e.message : "La tierlist llegó dañada");
+        }
+      }
+      if (d.ext === PIZARRA_EXT) {
+        try {
+          parsePizarra(bytes);
+        } catch (e) {
+          throw badRequest(e instanceof Error ? e.message : "La pizarra llegó dañada");
         }
       }
       if (opts.baseVersion !== d.version) {

@@ -9,6 +9,7 @@ import { useToast } from "../components/Toasts";
 import { useCoverPicker } from "../components/useCoverPicker";
 import { useSortable } from "../components/useSortable";
 import { useWorkspace } from "../components/Workspace";
+import { COVER_EVENT } from "../pizarra/events";
 import { RecoveryNotice } from "./RecoveryNotice";
 
 /**
@@ -99,6 +100,11 @@ export function HomeView() {
     void loadRecent();
   }, [reloadFolders, loadRecent]);
   const cover = useCoverPicker(refresh);
+  useEffect(() => {
+    const onCover = () => void loadRecent();
+    window.addEventListener(COVER_EVENT, onCover);
+    return () => window.removeEventListener(COVER_EVENT, onCover);
+  }, [loadRecent]);
 
   const ids = (folders ?? []).map((f) => f.id);
   const reorder = useCallback(
