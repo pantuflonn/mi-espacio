@@ -377,12 +377,15 @@ export function NewDocumentDialog({
 }) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<"text" | "tierlist">("text");
+  // A text document (Word) is what's made by default; the other kinds wait behind «Más formatos».
+  const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (open) {
       setTitle("");
       setKind("text");
+      setMore(false);
       setBusy(false);
       setError(null);
     }
@@ -403,27 +406,42 @@ export function NewDocumentDialog({
   return (
     <Modal open={open} title="Nuevo documento" onClose={onClose}>
       <form onSubmit={submit} data-testid="new-document">
-        <fieldset className="choice-group choice-group--two">
-          <legend>Tipo</legend>
-          <label className="choice" data-selected={kind === "text"}>
-            <input type="radio" name="tipo-documento" checked={kind === "text"} onChange={() => setKind("text")} />
-            <span className="choice__text">
-              Documento de texto
-              <small>Para escribir, como en Word (.docx).</small>
-            </span>
-          </label>
-          <label className="choice" data-selected={kind === "tierlist"}>
-            <input type="radio" name="tipo-documento" checked={kind === "tierlist"} onChange={() => setKind("tierlist")} />
-            <span className="choice__text">
-              Tierlist
-              <small>Filas como S, A, B, C, D para ordenar imágenes o nombres.</small>
-            </span>
-          </label>
-        </fieldset>
         <label className="field">
           <span>Nombre {kind === "tierlist" ? "de la tierlist" : "del documento"}</span>
           <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus maxLength={200} placeholder={kind === "tierlist" ? "Ej.: Mejores películas de 2026" : undefined} />
         </label>
+        <button
+          type="button"
+          className="new-doc__more"
+          aria-expanded={more}
+          aria-controls="new-doc-formats"
+          onClick={() => {
+            // Closing the list goes back to a text document.
+            if (more) setKind("text");
+            setMore(!more);
+          }}
+        >
+          {more ? "Menos formatos" : "Más formatos"} <span aria-hidden="true">{more ? "▴" : "▾"}</span>
+        </button>
+        {more && (
+          <fieldset className="choice-group choice-group--two" id="new-doc-formats">
+            <legend>Formato</legend>
+            <label className="choice" data-selected={kind === "text"}>
+              <input type="radio" name="tipo-documento" checked={kind === "text"} onChange={() => setKind("text")} />
+              <span className="choice__text">
+                Documento de texto
+                <small>Para escribir, como en Word (.docx).</small>
+              </span>
+            </label>
+            <label className="choice" data-selected={kind === "tierlist"}>
+              <input type="radio" name="tipo-documento" checked={kind === "tierlist"} onChange={() => setKind("tierlist")} />
+              <span className="choice__text">
+                Tierlist
+                <small>Filas como S, A, B, C, D para ordenar imágenes o nombres.</small>
+              </span>
+            </label>
+          </fieldset>
+        )}
         {error && <div className="notice notice--error">{error}</div>}
         <div className="modal__foot" style={{ padding: 0, border: 0 }}>
           <button type="button" className="btn" onClick={onClose}>Cancelar</button>

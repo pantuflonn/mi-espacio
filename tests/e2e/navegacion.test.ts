@@ -54,7 +54,8 @@ async function shot(page: Page, name: string) {
 }
 
 before(async () => {
-  browser = await chromium.launch({ executablePath: CHROME, headless: true });
+  // Without --hide-scrollbars (Playwright adds it), so the screenshots show the real scrollbars.
+  browser = await chromium.launch({ executablePath: CHROME, headless: true, ignoreDefaultArgs: ["--hide-scrollbars"] });
   for (const who of ["ana", "bruno", "carla"]) {
     jars[who] = await login(who);
     ids[who] = (await api(who, "/api/account")).id;
@@ -162,5 +163,57 @@ test("the bell: a red number with what's new; opening it marks it seen; a notice
   await panel.getByText("Gracias por la respuesta").click();
   await page.waitForURL(new RegExp(`/perfil/${ids.carla}$`));
   assert.equal(await page.getByRole("dialog", { name: "Bandeja de entrada" }).count(), 0);
+  await page.context().close();
+});
+
+test("0.4.8 · on the profile's own background: «←» without a circle, in the same color as «Miiseik»", async () => {
+  await api("ana", "/api/preferences", { method: "PUT", json: { theme: "dark", profileTopbarClear: true } });
+  await api("ana", "/api/profile/background", { method: "PATCH", json: { color: "#eeeeee" } });
+  const page = await pageAs("ana");
+  await page.context().addCookies([{ name: "ws_theme", value: "dark", domain: "localhost", path: "/" }]);
+  await page.goto(`${BASE}/`);
+  await page.goto(`${BASE}/perfil`);
+  await page.locator('.pp-layout[data-tone="light"]').waitFor();
+  const look = await page.getByRole("button", { name: "Atrás" }).evaluate((b) => {
+    const s = getComputedStyle(b);
+    return { background: s.backgroundColor, shadow: s.boxShadow, color: s.color };
+  });
+  const brand = await page.locator(".topbar__brand").evaluate((b) => getComputedStyle(b).color);
+  assert.equal(look.background, "rgba(0, 0, 0, 0)", "no dark circle");
+  assert.equal(look.shadow, "none");
+  assert.equal(look.color, brand, "dark like «Miiseik» over a light background");
+  await shot(page, "nav-perfil-claro");
+  await page.context().close();
+  await api("ana", "/api/profile/background", { method: "PATCH", json: { color: null } });
+  await api("ana", "/api/preferences", { method: "PUT", json: { theme: "light" } });
+});
+
+test("0.4.8 · scrollbars out of sight: shown while scrolling and with the mouse at the edge", async () => {
+  const page = await pageAs("ana");
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto(`${BASE}/perfil`);
+  await page.locator(".pp-name").waitFor();
+  const main = page.locator(".main");
+  const scrolls = await main.evaluate((m) => m.scrollHeight > m.clientHeight);
+  assert.ok(scrolls, "the page scrolls at this height");
+  const has = (attr: string) => main.evaluate((m, a) => m.hasAttribute(a), attr);
+  await page.mouse.move(640, 300);
+  await page.waitForTimeout(200);
+  assert.equal(await has("data-sb"), false);
+  assert.equal(await has("data-sb-near"), false);
+  await shot(page, "sb-quieta");
+  await page.mouse.wheel(0, 200);
+  await page.waitForTimeout(150);
+  assert.equal(await has("data-sb"), true, "visible while scrolling");
+  await shot(page, "sb-moviendo");
+  await page.waitForTimeout(1500);
+  assert.equal(await has("data-sb"), false, "and out of sight a moment later");
+  await page.mouse.move(1274, 300);
+  await page.waitForTimeout(150);
+  assert.equal(await has("data-sb-near"), true, "the mouse at the edge brings it back");
+  await shot(page, "sb-borde");
+  await page.mouse.move(640, 300);
+  await page.waitForTimeout(150);
+  assert.equal(await has("data-sb-near"), false);
   await page.context().close();
 });

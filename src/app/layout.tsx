@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { THEME_COOKIE, themeFromCookie } from "@/server/theme";
 import { APP_DESCRIPTION, APP_NAME } from "@/shared/brand";
+import { ScrollbarReveal } from "@/client/components/ScrollbarReveal";
 import { sourceSans, sourceSerif } from "./fonts";
 import "./globals.css";
 
@@ -23,7 +24,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const theme = themeFromCookie((await cookies()).get(THEME_COOKIE)?.value);
   return (
     <html lang="es" data-theme-pref={theme} className={`${sourceSans.variable} ${sourceSerif.variable}`}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <ScrollbarReveal />
+      </body>
     </html>
   );
 }

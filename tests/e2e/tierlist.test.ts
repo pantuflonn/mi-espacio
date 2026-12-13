@@ -71,7 +71,10 @@ test("a tierlist from «Nuevo documento»: pictures and text, moved, renamed, ro
   await page.goto(`${BASE}/carpeta/${folderId}`);
   await page.getByRole("button", { name: "Nuevo documento" }).click();
   const form = page.locator("[data-testid=new-document]");
+  // 0.4.8: the tierlist waits behind «Más formatos».
+  await form.getByRole("button", { name: /Más formatos/ }).click();
   await form.getByRole("radio", { name: /^Tierlist/ }).check();
+  assert.match(await form.innerText(), /Nombre de la tierlist/);
   await form.getByRole("textbox").fill("Mejores frutas");
   await form.getByRole("button", { name: "Crear y abrir" }).click();
   await page.waitForURL(/\/documento\//);
@@ -171,12 +174,20 @@ test("a tierlist from «Nuevo documento»: pictures and text, moved, renamed, ro
   assert.equal(mine.ext, "tierlist");
 });
 
-test("a text document is still the default in «Nuevo documento»", async () => {
+test("a text document is still the default in «Nuevo documento»; the other formats wait behind «Más formatos»", async () => {
   const page = await newPage();
   await page.goto(`${BASE}/carpeta/${folderId}`);
   await page.getByRole("button", { name: "Nuevo documento" }).click();
   const form = page.locator("[data-testid=new-document]");
+  assert.equal(await form.getByRole("radio").count(), 0, "only the name at first: a text document");
+  assert.match(await form.innerText(), /Nombre del documento/);
+  // Opening the formats shows text chosen; choosing Tierlist and closing them goes back to text.
+  await form.getByRole("button", { name: /Más formatos/ }).click();
   assert.equal(await form.getByRole("radio", { name: /Documento de texto/ }).isChecked(), true);
+  await form.getByRole("radio", { name: /^Tierlist/ }).check();
+  await form.getByRole("button", { name: /Menos formatos/ }).click();
+  assert.equal(await form.getByRole("radio").count(), 0);
+  assert.match(await form.innerText(), /Nombre del documento/);
   await form.getByRole("textbox").fill("Apunte común");
   await form.getByRole("button", { name: "Crear y abrir" }).click();
   await page.waitForURL(/\/documento\//);

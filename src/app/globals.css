@@ -81,11 +81,14 @@
 html, body { margin: 0; height: 100%; }
 /* Scrollbars: a thin line in the brand blue, no arrows; it widens when the mouse is on it. The bar
    keeps 12px, the thumb's transparent border makes it look 3px (8px under the mouse or dragged).
+   Out of sight until needed (0.4.8): it shows while scrolling (`data-sb`) and with the mouse near
+   its edge (`data-sb-near`), both set by ScrollbarReveal.
    (No scrollbar-width / scrollbar-color anywhere: Chromium would ignore these rules.) */
 ::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-::-webkit-scrollbar-thumb { background-color: var(--brand); background-clip: padding-box; border: 4.5px solid transparent; border-radius: 999px; min-height: 36px; min-width: 36px; }
+::-webkit-scrollbar-thumb { background-color: transparent; background-clip: padding-box; border: 4.5px solid transparent; border-radius: 999px; min-height: 36px; min-width: 36px; }
+[data-sb]::-webkit-scrollbar-thumb, [data-sb-near]::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background-color: var(--brand); }
 ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 2px; }
 body { font-family: var(--font-sans, system-ui), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; color: var(--fg); background: var(--bg); }
 /* Page titles in the serif, like the app's name; section titles stay in the interface's font. */
@@ -345,11 +348,20 @@ dialog.modal::backdrop { background: rgba(0,0,0,.35); }
 .profile__leave { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 10px; }
 .profile__leave button.btn { color: var(--danger); }
 
+/* «Nuevo documento»: the other formats (Tierlist…) wait behind a small link under the name. */
+.new-doc__more { display: inline-flex; align-items: center; gap: 4px; margin: -4px 0 12px; padding: 2px 0; border: 0; background: none; color: var(--fg-muted); font: inherit; font-size: 13px; cursor: pointer; }
+.new-doc__more:hover, .new-doc__more[aria-expanded="true"] { color: var(--fg); text-decoration: underline; }
+
 /* ---------- back (top left) ---------- */
 .topbar__back { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--fg); flex-shrink: 0; }
 .topbar__back:hover:not(:disabled) { background: var(--bg-hover); }
 .topbar__back:disabled { opacity: .3; cursor: default; }
-.shell--clear-top .topbar__back { background: var(--bg); box-shadow: 0 0 0 1px var(--border); }
+/* Over the profile's own background: no circle, the arrow in the same color as «Miiseik» beside it. */
+.shell--clear-top :is(.topbar__back, .inbox__button) { background: none; box-shadow: none; }
+.shell--clear-top :is(.topbar__back:hover:not(:disabled), .inbox__button:hover, .inbox__button[aria-expanded="true"]) { background: color-mix(in srgb, currentColor 14%, transparent); }
+.shell--clear-top:has(.pp-layout[data-tone="dark"]) :is(.topbar__back, .inbox__button) { color: #ffffff; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+.shell--clear-top:has(.pp-layout[data-tone="light"]) :is(.topbar__back, .inbox__button) { color: #121212; filter: drop-shadow(0 1px 1px rgba(255, 255, 255, .7)); }
+.shell--clear-top .inbox__count { box-shadow: none; }
 .topbar__brand-wrap { display: flex; align-items: center; gap: 6px; min-width: calc(var(--sidebar-w) - 16px); }
 .topbar__brand-wrap .topbar__brand { min-width: 0; }
 
@@ -357,7 +369,6 @@ dialog.modal::backdrop { background: rgba(0,0,0,.35); }
 .inbox { position: relative; }
 .inbox__button { position: relative; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: var(--fg); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .inbox__button:hover, .inbox__button[aria-expanded="true"] { background: var(--bg-hover); }
-.shell--clear-top .inbox__button { background: var(--bg); box-shadow: 0 0 0 1px var(--border); }
 .inbox__count { position: absolute; top: -2px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e5484d; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--bg); }
 .inbox__panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: min(380px, calc(100vw - 24px)); max-height: min(520px, calc(100vh - 80px)); overflow-y: auto; background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow); padding: 8px 0; }
 .inbox__head { font-weight: 600; padding: 6px 16px 10px; border-bottom: 1px solid var(--border); }
