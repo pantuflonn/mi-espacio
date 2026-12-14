@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import worker, { MAX_BYTES, MAX_DOC_BYTES } from "../../worker/src/index.js";
+import worker, { MAX_BYTES, MAX_DOC_BYTES, despertar } from "../../worker/src/index.js";
 
 const SUPABASE = "https://nube.test";
 const ANA = "11111111-1111-4111-8111-111111111111";
@@ -58,8 +58,16 @@ globalThis.fetch = (async (input: string | URL, init: RequestInit = {}) => {
     const key = (url.searchParams.get(col) ?? "").replace(/^eq\./, "");
     return Response.json(rows.filter((r) => r.owner === owner && r[col] === key).map(() => ({ id: "x" })));
   }
+  if (url.pathname === "/rest/v1/rpc/despertar") {
+    despertares.push({ method: init.method ?? "GET", apikey: new Headers(init.headers).get("apikey") ?? "" });
+    if (nubeDormida) return Response.json({ message: "proyecto pausado" }, { status: 503 });
+    return Response.json("2026-12-14T15:00:00+00:00");
+  }
   return new Response("no simulado", { status: 404 });
 }) as typeof fetch;
+// Lo que recibe el despertador (cada llamado) y si la nube contesta.
+const despertares: { method: string; apikey: string }[] = [];
+let nubeDormida = false;
 
 const store = new Map<string, { bytes: Uint8Array; type: string }>();
 const ARCHIVOS = {
@@ -202,4 +210,20 @@ test("the banner and the background can be a short video (mp4 or webm); the phot
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("content-type"), "video/mp4");
   assert.deepEqual(new Uint8Array(await res.arrayBuffer()), mp4);
+});
+
+test("the alarm clock touches the database every few hours and never throws", async () => {
+  despertares.length = 0;
+  nubeDormida = false;
+  const esperas: Promise<unknown>[] = [];
+  await worker.scheduled({}, env, { waitUntil: (p: Promise<unknown>) => esperas.push(p) });
+  await Promise.all(esperas);
+  assert.deepEqual(despertares, [{ method: "POST", apikey: "sb_publishable_prueba" }]);
+  assert.deepEqual(await despertar(env), { ok: true, status: 200, respuesta: '"2026-12-14T15:00:00+00:00"' });
+  // With the cloud asleep (or unreachable) it says so in the log instead of failing.
+  nubeDormida = true;
+  const r = await despertar(env);
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 503);
+  assert.equal((await despertar({ ...env, SUPABASE_URL: "http://[::1" })).ok, false);
 });

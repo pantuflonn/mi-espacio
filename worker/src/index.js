@@ -185,7 +185,32 @@ async function remove(request, env, key, k) {
   return new Response(null, { status: 204 });
 }
 
+/**
+ * Despertador: Supabase pausa los proyectos gratis con poca actividad en una semana. Cada 6 horas
+ * (cron en wrangler.toml) llama a public.despertar(), que guarda la hora en una fila. Devuelve
+ * lo que pasó para el registro del Worker; nunca tira error.
+ */
+export async function despertar(env) {
+  try {
+    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/despertar`, {
+      method: "POST",
+      headers: { apikey: env.SUPABASE_KEY, "Content-Type": "application/json", Accept: "application/json" },
+      body: "{}",
+    });
+    const texto = (await res.text()).slice(0, 200);
+    return { ok: res.ok, status: res.status, respuesta: texto };
+  } catch (e) {
+    return { ok: false, status: 0, respuesta: String(e).slice(0, 200) };
+  }
+}
+
 export default {
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(
+      despertar(env).then((r) => (r.ok ? console.log("[despertador]", r.respuesta) : console.error("[despertador] falló", JSON.stringify(r)))),
+    );
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/salud") return json(200, { ok: true });

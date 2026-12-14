@@ -39,7 +39,7 @@ para cada caso. No se reemplazó el editor en ningún caso.
 |---|---|
 | Permiso `drive.file` | La app solo ve lo que ella creó. Un archivo puesto en la carpeta desde la web de Drive no aparece: subilo desde la app. (Es el precio de no pedir acceso a todo tu Drive.) |
 | Historial | Drive borra las versiones intermedias de archivos que no son de Google Docs después de 30 días; la app marca para conservar la versión anterior a cada sesión de edición. |
-| Modo «Prueba» del proyecto de Google | Los tokens vencen cada 7 días: publicar el proyecto (ver `GOOGLE_SETUP.md`). |
+| Modo «Prueba» del proyecto de Google | Los tokens vencen cada 7 días. El proyecto de Miiseik ya está en producción (desde el 2-dic-2026); esto vale solo para un proyecto propio nuevo (ver `GOOGLE_SETUP.md`). |
 | Búsqueda dentro del contenido | La hace Drive; puede tardar unos minutos en indexar un archivo recién guardado. |
 
 ## De la aplicación

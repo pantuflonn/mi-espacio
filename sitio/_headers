@@ -1,8 +1,13 @@
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com https://miiseik.online; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
 
 /fuentes/*
   Cache-Control: public, max-age=31536000, immutable
+
+# La copia de miiseik.pages.dev pregunta acá si el dominio sigue siendo de Miiseik (ver pagina.js).
+/dominio.json
+  Access-Control-Allow-Origin: https://miiseik.pages.dev
+  Cache-Control: no-store

@@ -3,9 +3,23 @@
  * Apunta los botones «Descargar» al instalador más nuevo de GitHub (versiones con etiqueta v1.2.3)
  * y pone la versión y el peso debajo. Sin respuesta de GitHub, los botones siguen yendo a la
  * página de versiones.
+ * Desde miiseik.pages.dev lleva a miiseik.online, solo si el dominio sigue siendo de Miiseik
+ * (contesta /dominio.json). Si el dominio no se renueva, pages.dev sigue andando como siempre.
  */
 (() => {
   const REPO = "pantuflonn/mi-espacio";
+  const DOMINIO = "miiseik.online";
+
+  if (location.hostname === "miiseik.pages.dev") {
+    fetch(`https://${DOMINIO}/dominio.json`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.miiseik === true) location.replace(`https://${DOMINIO}${location.pathname}${location.search}${location.hash}`);
+      })
+      .catch(() => {
+        /* sin dominio: se queda acá */
+      });
+  }
 
   const alEmpezar = (fn) =>
     document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", fn) : fn();

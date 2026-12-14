@@ -299,7 +299,8 @@ src/server/           lógica del servidor: carpetas y documentos, guardado y ve
 src/client/           interfaz (React); editor/ es el puente con WordCraft y la cola de guardado
 scripts/              iniciar y detener, accesos directos, instalar el editor y el lector, armar la app
 escritorio/           la ventana de la app de escritorio (Electron)
-sitio/                la página de descarga (Cloudflare Pages: miiseik.pages.dev)
+sitio/                la página de descarga (Cloudflare Pages: miiseik.online y miiseik.pages.dev)
+worker/               el Worker de los archivos de lo social y el despertador de Supabase (cada 6 h)
 wordcraft/            parche del editor, compilación y diccionarios de español
 docs/                 arquitectura, Google, conexiones, lectura, pruebas, limitaciones
 tests/                pruebas unitarias y en navegador; Google, Discord y Steam simulados

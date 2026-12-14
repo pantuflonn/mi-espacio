@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://miiseik.online/sitemap.xml
