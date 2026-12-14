@@ -45,9 +45,44 @@ if (typeof window !== "undefined") {
 
 type ExcalidrawModule = typeof import("@excalidraw/excalidraw");
 let excalidrawModule: Promise<ExcalidrawModule> | null = null;
+
+/** The browser's file-picker API (File System Access), hidden from Excalidraw while it loads. */
+const PICKERS = ["showOpenFilePicker", "showSaveFilePicker", "showDirectoryPicker"] as const;
+
+/**
+ * Excalidraw opens pictures (and saves «Guardar como imagen») with `browser-fs-access`, which picks
+ * the browser's file-picker API when it exists, once, as it loads. The desktop app's window refuses
+ * that API (it grants no file-system permission), so «Insertar imagen» did nothing (14-dic). With
+ * the API hidden while Excalidraw loads, it keeps the ordinary file box (`<input type=file>`) and a
+ * normal download, which work in the app and in any browser. The API comes back right after, for
+ * the rest of the app. Returns the function that puts it back.
+ */
+function hideFilePickers(): () => void {
+  const undo: (() => void)[] = [];
+  for (const name of PICKERS) {
+    let owner: object | null = window;
+    while (owner && !Object.prototype.hasOwnProperty.call(owner, name)) owner = Object.getPrototypeOf(owner) as object | null;
+    if (!owner) continue;
+    const descriptor = Object.getOwnPropertyDescriptor(owner, name);
+    if (!descriptor?.configurable) continue;
+    delete (owner as Record<string, unknown>)[name];
+    const where = owner;
+    undo.push(() => Object.defineProperty(where, name, descriptor));
+  }
+  return () => undo.forEach((put) => put());
+}
+
 /** Excalidraw (and its styles) load the first time a pizarra opens, not with the rest of the app. */
 function loadExcalidraw(): Promise<ExcalidrawModule> {
-  excalidrawModule ??= Promise.all([import("@excalidraw/excalidraw"), import("@excalidraw/excalidraw/index.css")]).then(([m]) => m);
+  excalidrawModule ??= (async () => {
+    const restore = hideFilePickers();
+    try {
+      const [m] = await Promise.all([import("@excalidraw/excalidraw"), import("@excalidraw/excalidraw/index.css")]);
+      return m;
+    } finally {
+      restore();
+    }
+  })();
   return excalidrawModule;
 }
 

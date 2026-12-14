@@ -205,6 +205,42 @@ test("Favoritos: the cover opens the reading view; nothing can be changed or sav
   await page.context().close();
 });
 
+test("Esc in the reading view keeps it a reading view (Focus: no ribbon, nothing offered to edit)", async () => {
+  const { page } = await pageAs("carla");
+  await page.goto(`${BASE}/perfil/${ids.ana}/leer/${docB}`);
+  await page.getByTestId("readonly-status").waitFor();
+  await page.locator(".reader-frame").waitFor({ state: "visible", timeout: 180_000 });
+  const inspect = () =>
+    page.evaluate(async () => {
+      const w = (document.querySelector(".reader-frame") as HTMLIFrameElement).contentWindow as any;
+      return w.wordcraft.request("ui.inspect", {});
+    });
+  // What the view says about Focus, the ribbon and the bars (whatever WordCraft names them).
+  const view = (x: unknown): string[] => {
+    const out: string[] = [];
+    const walk = (v: unknown, at: string) => {
+      if (v && typeof v === "object") for (const [k, val] of Object.entries(v)) walk(val, at ? `${at}.${k}` : k);
+      else if (/focus|ribbon|tabs|statusbar|status_bar|chrome/i.test(at)) out.push(`${at}=${JSON.stringify(v)}`);
+    };
+    walk(x, "");
+    return out.sort();
+  };
+  await page.waitForTimeout(1500);
+  const before = view(await inspect());
+  const box = (await page.locator(".reader-frame").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.4);
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+  }
+  const after = view(await inspect());
+  console.log(`# vista antes: ${before.join(" ")}\n# vista después: ${after.join(" ")}`);
+  assert.ok(before.length > 0, "WordCraft says how the view is");
+  assert.deepEqual(after, before, "Esc changed nothing in the view");
+  await shot(page, "leer-despues-de-esc");
+  await page.context().close();
+});
+
 test("reading a favorite leaves the editor alone: «Editar mi documento» opens it editable", async () => {
   const { page, messages } = await pageAs("ana");
   await page.goto(`${BASE}/perfil/${ids.ana}/leer/${docA}`);

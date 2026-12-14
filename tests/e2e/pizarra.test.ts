@@ -8,6 +8,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import zlib from "node:zlib";
 import { chromium, type Browser, type Page } from "playwright-core";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
@@ -15,6 +16,26 @@ const CHROME = process.env.CHROME_PATH ?? "/usr/bin/google-chrome";
 const SHOTS = process.env.SHOTS_DIR;
 const ORIGIN = { Origin: new URL(BASE).origin, "Content-Type": "application/json" };
 const QUADRATIC = "x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}";
+
+/** A plain PNG of the given size and colour (to put a real picture on the board). */
+function png(width: number, height: number, [r, g, b]: [number, number, number]): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(body) >>> 0);
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: width }, () => [r, g, b]).flat())]);
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
 
 let browser: Browser;
 let folderId = "";
@@ -205,5 +226,51 @@ test("in the dark theme the board and its equations turn light, like the rest", 
   await page.locator(".excalidraw.theme--dark").waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1000);
   await shot(page, "pizarra-oscura");
+  await ctx.close();
+});
+
+test("a picture from the PC goes on the board (the ordinary file box, which the desktop app allows) and is saved", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 880 }, locale: "es-AR" });
+  const page = await ctx.newPage();
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e}`));
+  page.on("console", (m) => {
+    if ((m.type() === "error" || m.type() === "warning") && !/favicon|unload is not allowed/.test(m.text())) problems.push(`console: ${m.text()}`);
+  });
+  await page.goto(`${BASE}/carpeta/${folderId}`);
+  await page.getByRole("button", { name: "Nuevo documento" }).click();
+  const form = page.locator("[data-testid=new-document]");
+  await form.getByRole("button", { name: /Más formatos/ }).click();
+  await form.getByRole("radio", { name: /^Pizarra/ }).check();
+  await form.getByRole("textbox").fill("Con foto");
+  await form.getByRole("button", { name: "Crear y abrir" }).click();
+  await page.waitForURL(/\/documento\//);
+  const docId = page.url().split("/documento/")[1].split(/[?#]/)[0];
+  await page.locator(".excalidraw canvas.interactive").waitFor({ timeout: 30_000 });
+  // The app's other parts keep the browser's file-picker API: it was hidden only while Excalidraw loaded.
+  assert.equal(await page.evaluate(() => typeof (window as any).showOpenFilePicker), "function");
+
+  // «Insertar imagen» opens an ordinary file box (Playwright sees it as a file chooser).
+  const chooser = page.waitForEvent("filechooser", { timeout: 10_000 });
+  await page.locator("label:has([data-testid=toolbar-image])").click();
+  await (await chooser).setFiles({ name: "motor.png", mimeType: "image/png", buffer: png(160, 90, [40, 120, 220]) });
+  // Excalidraw places the picture where the board is clicked.
+  await page.waitForTimeout(800);
+  const box = (await page.locator(".excalidraw canvas.interactive").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const s = await waitFor("the picture saved", async () => {
+    const now = await saved(docId);
+    const pic = live(now.elements).find((e) => e.type === "image" && !e.customData);
+    return pic && now.files[pic.fileId] ? { now, pic } : undefined;
+  });
+  assert.match(s.now.files[s.pic.fileId].mimeType, /^image\/(png|jpeg|webp)$/);
+  assert.match(s.now.files[s.pic.fileId].dataURL, /^data:image\//);
+  await shot(page, "pizarra-con-imagen");
+
+  // After reloading it is still there, drawn.
+  await page.reload();
+  await page.locator(".excalidraw canvas.interactive").waitFor({ timeout: 30_000 });
+  assert.equal(live((await saved(docId)).elements).filter((e) => e.type === "image").length, 1);
+  assert.deepEqual(problems, []);
   await ctx.close();
 });

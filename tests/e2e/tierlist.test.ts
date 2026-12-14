@@ -83,6 +83,8 @@ test("a tierlist from «Nuevo documento»: pictures and text, moved, renamed, ro
   await tl.waitFor();
   assert.deepEqual(await tl.locator(".tl-row__label").allInnerTexts(), ["S", "A", "B", "C", "D"]);
   assert.match(await page.locator(".editor-bar__title").innerText(), /Mejores frutas\.tierlist/);
+  // 0.5.0: the help line shows while the tierlist is empty.
+  assert.match(await tl.locator(".tl-hint").innerText(), /Empezá con «Agregar»/);
 
   // A picture from the PC: into «Sin clasificar», named after the file.
   await tl.locator("input[type=file]").setInputFiles({ name: "Frutilla.png", mimeType: "image/png", buffer: PNG });
@@ -91,8 +93,12 @@ test("a tierlist from «Nuevo documento»: pictures and text, moved, renamed, ro
   assert.equal(await pool.locator("[data-item] img").count(), 1);
   assert.equal(await pool.locator(".tl-item__name").innerText(), "Frutilla");
 
-  // Text only.
-  await tl.getByRole("button", { name: "Agregar texto" }).click();
+  // With something in it and nothing picked, no help line.
+  assert.equal(await tl.locator(".tl-hint").innerText(), "", "no help line once there is something");
+
+  // Text only: «Agregar» › Texto… (0.5.0: «Agregar» is a menu with Imágenes, Texto and Fila).
+  await tl.locator(".tl-toolbar").getByRole("button", { name: "Agregar", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Texto…" }).click();
   await page.locator("dialog[open] input[type=text]").fill("Banana");
   await page.locator("dialog[open]").getByRole("button", { name: "Agregar" }).click();
   await pool.getByText("Banana", { exact: true }).waitFor();
@@ -130,7 +136,7 @@ test("a tierlist from «Nuevo documento»: pictures and text, moved, renamed, ro
   await tl.locator(".tl-row__label", { hasText: "Nunca" }).waitFor();
 
   // Undo puts the label back; redo brings it again.
-  await page.locator(".tl-hint").click();
+  await tl.locator(".tl-pool__title").click();
   await page.keyboard.press("Control+z");
   await tl.locator(".tl-row__label", { hasText: /^D$/ }).waitFor();
   await page.keyboard.press("Control+y");
@@ -156,8 +162,21 @@ test("a tierlist from «Nuevo documento»: pictures and text, moved, renamed, ro
   await tl.locator(".tl-row").nth(1).getByText("Frutilla con crema").waitFor();
   assert.equal(await tl.locator(".tl-row").nth(1).locator("img").count(), 1);
 
+  // «Opciones»: the size and the names are choices that stay open; they are saved with the tierlist.
+  const options = tl.locator(".tl-toolbar").getByRole("button", { name: "Opciones" });
+  await options.click();
+  assert.equal(await page.getByRole("menuitemradio", { name: "Medianas" }).getAttribute("aria-checked"), "true");
+  await page.getByRole("menuitemradio", { name: "Grandes" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Mostrar nombres" }).click();
+  assert.equal(await page.getByRole("menuitemradio", { name: "Grandes" }).getAttribute("aria-checked"), "true", "the menu stays open, showing the choice");
+  await page.keyboard.press("Escape");
+  await waitFor("size and names saved", async () => {
+    const d = (await saved(docId)).data;
+    return d.size === "l" && d.showNames === false;
+  });
   // «Usar como portada»: the card shows the tierlist.
-  await tl.getByRole("button", { name: "Usar como portada" }).click();
+  await options.click();
+  await page.getByRole("menuitem", { name: "Usar como portada" }).click();
   await waitFor("the cover", async () => (await api(`/api/documents/${docId}`)).hasCover === true);
 
   // Deleting an item (Supr) and the card in the folder says what it is.

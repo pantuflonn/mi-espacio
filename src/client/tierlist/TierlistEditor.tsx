@@ -20,6 +20,7 @@ import {
 import { errorMessage } from "../api";
 import { downloadBytes } from "../editor/EditorProvider";
 import { getPendingEntry, sync } from "../editor/sync";
+import { Menu } from "../components/Menu";
 import { PromptModal } from "../components/Modal";
 import { useToast } from "../components/Toasts";
 import { mimeOf, nameFromFile, renderTierlistPng, shrinkImage } from "./images";
@@ -509,6 +510,17 @@ export function TierlistEditor({ doc, flushRef }: { doc: DocumentDTO; flushRef?:
 
   const tile = TILE[data.size];
   const sel = selected ? data.items[selected] : null;
+  // The help line shows only when it helps (0.5.0): an empty tierlist, something picked, pictures
+  // coming. It sits in the toolbar's free space, so showing or hiding it never moves the board.
+  const empty = Object.keys(data.items).length === 0;
+  const hint =
+    adding > 0
+      ? `Agregando ${adding === 1 ? "una imagen" : `${adding} imágenes`}…`
+      : sel
+        ? `«${sel.name || "Imagen"}» elegida: tocá una fila para llevarla, o usá las flechas. Supr la quita, F2 la renombra.`
+        : empty
+          ? "Empezá con «Agregar», o soltá imágenes desde la PC (también con Ctrl+V)."
+          : "";
   const renderItem = (id: string, zone: Zone, i: number) => {
     const item = data.items[id];
     if (!item) return null;
@@ -593,41 +605,59 @@ export function TierlistEditor({ doc, flushRef }: { doc: DocumentDTO; flushRef?:
       onClick={() => setSelected(null)}
     >
       <div className="tl-toolbar" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="btn btn--primary btn--small" onClick={() => fileInput.current?.click()}>
-          Agregar imágenes
-        </button>
-        <button type="button" className="btn btn--small" onClick={() => setTextPrompt(true)}>
-          Agregar texto
-        </button>
-        <button type="button" className="btn btn--small" onClick={() => addRow()} disabled={data.rows.length >= MAX_ROWS}>
-          Agregar fila
-        </button>
-        <span className="tl-toolbar__sep" />
-        <button type="button" className="btn btn--small" onClick={undo} disabled={!past.current.length} title="Deshacer (Ctrl+Z)" aria-label="Deshacer">
-          ↶
-        </button>
-        <button type="button" className="btn btn--small" onClick={redo} disabled={!future.current.length} title="Rehacer (Ctrl+Y)" aria-label="Rehacer">
-          ↷
-        </button>
-        <span className="tl-toolbar__sep" />
-        <span className="tl-seg" role="group" aria-label="Tamaño de las imágenes">
-          {(["s", "m", "l"] as const).map((s) => (
-            <button key={s} type="button" className="btn btn--small" aria-pressed={data.size === s} onClick={() => update((d) => ({ ...d, size: s }))}>
-              {s === "s" ? "Chicas" : s === "m" ? "Medianas" : "Grandes"}
-            </button>
-          ))}
+        <Menu
+          label="Agregar"
+          align="left"
+          triggerClassName="btn btn--primary btn--small tl-toolbar__add"
+          trigger={
+            <>
+              <span aria-hidden="true">＋</span> Agregar <span className="tl-caret" aria-hidden="true">▾</span>
+            </>
+          }
+          items={[
+            { label: "Imágenes…", onSelect: () => fileInput.current?.click() },
+            { label: "Texto…", onSelect: () => setTextPrompt(true) },
+            { label: "Fila", onSelect: () => addRow(), disabled: data.rows.length >= MAX_ROWS },
+          ]}
+        />
+        <span className="tl-toolbar__history">
+          <button type="button" className="btn btn--icon" onClick={undo} disabled={!past.current.length} title="Deshacer (Ctrl+Z)" aria-label="Deshacer">
+            ↶
+          </button>
+          <button type="button" className="btn btn--icon" onClick={redo} disabled={!future.current.length} title="Rehacer (Ctrl+Y)" aria-label="Rehacer">
+            ↷
+          </button>
         </span>
-        <label className="tl-check">
-          <input type="checkbox" checked={data.showNames} onChange={(e) => update((d) => ({ ...d, showNames: e.target.checked }))} />
-          Nombres
-        </label>
-        <span className="tl-toolbar__grow" />
-        <button type="button" className="btn btn--small" onClick={() => void useAsCover()} disabled={!!busy} title="La tarjeta de la tierlist muestra cómo quedó">
-          {busy === "cover" ? "Poniendo…" : "Usar como portada"}
-        </button>
-        <button type="button" className="btn btn--small" onClick={() => void exportPng()} disabled={!!busy}>
-          {busy === "png" ? "Preparando…" : "Descargar imagen"}
-        </button>
+        <p className="tl-hint" aria-live="polite" title={hint || undefined}>
+          {hint}
+        </p>
+        {busy && (
+          <span className="status tl-toolbar__busy" aria-live="polite">
+            {busy === "cover" ? "Poniendo la portada…" : "Preparando la imagen…"}
+          </span>
+        )}
+        <Menu
+          label="Opciones"
+          triggerClassName="btn btn--small"
+          trigger={
+            <>
+              Opciones <span className="tl-caret" aria-hidden="true">▾</span>
+            </>
+          }
+          items={[
+            { label: "Tamaño de las imágenes", heading: true },
+            ...(["s", "m", "l"] as const).map((size) => ({
+              label: size === "s" ? "Chicas" : size === "m" ? "Medianas" : "Grandes",
+              checked: data.size === size,
+              radio: true,
+              keepOpen: true,
+              onSelect: () => update((d) => ({ ...d, size })),
+            })),
+            { label: "Mostrar nombres", checked: data.showNames, keepOpen: true, separatorBefore: true, onSelect: () => update((d) => ({ ...d, showNames: !d.showNames })) },
+            { label: "Usar como portada", separatorBefore: true, disabled: !!busy, onSelect: () => void useAsCover() },
+            { label: "Descargar imagen", disabled: !!busy, onSelect: () => void exportPng() },
+          ]}
+        />
         <input
           ref={fileInput}
           type="file"
@@ -643,13 +673,6 @@ export function TierlistEditor({ doc, flushRef }: { doc: DocumentDTO; flushRef?:
         />
       </div>
 
-      <p className="tl-hint" aria-live="polite">
-        {adding > 0
-          ? `Agregando ${adding === 1 ? "una imagen" : `${adding} imágenes`}…`
-          : sel
-            ? `«${sel.name || "Imagen"}» elegida: tocá una fila para llevarla ahí, o usá ↑ ↓ ← →. Supr la quita, F2 le cambia el nombre.`
-            : "Arrastrá las imágenes a una fila. También podés soltarlas desde la PC o pegarlas con Ctrl+V. Tocá la etiqueta de una fila para cambiarla."}
-      </p>
 
       <div className="tl-board" role="list" aria-label="Filas">
         {data.rows.map((row, ri) => (
@@ -725,7 +748,7 @@ export function TierlistEditor({ doc, flushRef }: { doc: DocumentDTO; flushRef?:
         </h2>
         <div className="tl-pool__items" {...zoneProps(POOL)}>
           {data.pool.map((id, i) => renderItem(id, POOL, i))}
-          {data.pool.length === 0 && <span className="tl-pool__empty">Soltá o pegá imágenes acá, o usá «Agregar imágenes».</span>}
+          {data.pool.length === 0 && <span className="tl-pool__empty">Soltá o pegá imágenes acá, o usá «Agregar» › Imágenes.</span>}
         </div>
       </section>
 

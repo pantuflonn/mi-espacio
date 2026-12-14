@@ -132,6 +132,7 @@ export class WordCraftReader {
     await Promise.race([this.readyPromise, sleep(120_000).then(() => Promise.reject(new Error("WordCraft no terminó de cargar")))]);
     this.api();
     this.blockContextMenu();
+    this.blockLeavingFocus();
     await this.fonts.preload();
     const before = await this.activeDocument();
     this.iframe.contentWindow?.postMessage({ type: "wordcraft:open", name: opts.name, bytes: opts.bytes }, window.location.origin, [opts.bytes]);
@@ -178,6 +179,22 @@ export class WordCraftReader {
       }
     };
     for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "contextmenu"]) win.addEventListener(type, stop, true);
+  }
+
+  /**
+   * Esc in WordCraft's Focus mode first drops the selection and then leaves Focus: the ribbon,
+   * the tabs and the bars came back over the document, offering edits the protection refuses
+   * anyway (14-dic). In the reading view Esc never reaches WordCraft: the document stays in Focus.
+   */
+  private blockLeavingFocus() {
+    const win = this.iframe.contentWindow;
+    if (!win) return;
+    const stop = (e: Event) => {
+      if ((e as KeyboardEvent).key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    for (const type of ["keydown", "keyup", "keypress"]) win.addEventListener(type, stop, true);
   }
 
   /**
