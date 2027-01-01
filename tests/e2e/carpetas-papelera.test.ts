@@ -132,3 +132,60 @@ test("Ajustes › Papelera: a folder with what is inside; Restaurar puts it back
   assert.equal((await api<{ trashAutoEmpty: boolean }>("/api/session")).trashAutoEmpty, true);
   await page.context().close();
 });
+
+test("dragging a document onto a folder moves it there; «Deshacer» puts it back in its place", async () => {
+  const parent = (await api<{ id: string }>("/api/folders", { method: "POST", json: { name: `Arrastre ${stamp}` } })).id;
+  const sub = (await api<{ id: string }>("/api/folders", { method: "POST", json: { name: "Adentro", parentId: parent } })).id;
+  await api("/api/folders", { method: "POST", json: { name: "Otra", parentId: parent } });
+  for (const t of ["Uno", "Dos", "Tres"]) await api(`/api/folders/${parent}/documents`, { method: "POST", json: { title: t } });
+  const titles = async (folder: string) => (await api<{ documents: { title: string }[] }>(`/api/folders/${folder}/documents`)).documents.map((d) => d.title);
+  const page = await newPage();
+  const problems: string[] = [];
+  page.on("pageerror", (e) => problems.push(e.message));
+  await page.goto(`${BASE}/carpeta/${parent}`);
+  const card = (t: string) => page.locator("[data-testid=doc-card]", { hasText: t });
+  const folder = (t: string) => page.getByTestId("subfolders").locator("[data-testid=folder-card]", { hasText: t });
+
+  // Over the folder it is marked; dropped, it goes in.
+  await card("Dos").hover();
+  await page.mouse.down();
+  await folder("Adentro").hover();
+  await folder("Adentro").hover({ position: { x: 40, y: 60 } });
+  await page.locator('[data-testid=folder-card][data-drop-into="true"]', { hasText: "Adentro" }).waitFor();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await page.mouse.up();
+  await card("Dos").waitFor({ state: "detached" });
+  const toast = page.locator(".toast", { hasText: "“Dos” se movió a “" });
+  await toast.waitFor();
+  assert.deepEqual(await titles(sub), ["Dos"]);
+  await page.locator("[data-testid=folder-card]", { hasText: "Adentro" }).getByText("1 documento").waitFor();
+  assert.equal(await page.locator("[data-drop-into], [data-drop], [data-dragging]").count(), 0, "no marks left");
+
+  await toast.getByRole("button", { name: "Deshacer" }).click();
+  await card("Dos").waitFor();
+  assert.deepEqual(await titles(parent), ["Uno", "Dos", "Tres"]);
+
+  // Reordering still works, for documents and for folders (a folder is never put into another).
+  await card("Tres").dragTo(card("Uno"), { targetPosition: { x: 10, y: 60 } });
+  await page.waitForFunction(() => document.querySelector("[data-testid=doc-card]")?.textContent?.includes("Tres"));
+  assert.deepEqual(await titles(parent), ["Tres", "Uno", "Dos"]);
+  await folder("Otra").dragTo(folder("Adentro"), { targetPosition: { x: 10, y: 60 } });
+  await page.waitForFunction(() => document.querySelector("[data-testid=folder-card]")?.textContent?.includes("Otra"));
+
+  // Also when they are ordered by name, and back up through «Inicio / Arrastre / Adentro».
+  await page.getByRole("combobox", { name: "Ordenar carpetas y documentos" }).selectOption("name");
+  await page.waitForFunction(() => document.querySelector("[data-testid=doc-card]")?.textContent?.includes("Dos"));
+  await card("Uno").dragTo(folder("Adentro"));
+  await page.locator(".toast", { hasText: "“Uno” se movió a “" }).waitFor();
+  assert.equal(await card("Uno").count(), 0);
+  assert.deepEqual(await titles(sub), ["Uno"]);
+  await folder("Adentro").locator(".card__open").click();
+  await page.waitForURL(`${BASE}/carpeta/${sub}`);
+  await card("Uno").dragTo(page.getByRole("navigation", { name: "Dónde estás" }).getByRole("link", { name: `Arrastre ${stamp}` }));
+  await page.locator(".toast", { hasText: `“Uno” se movió a “Arrastre ${stamp}”` }).waitFor();
+  assert.equal(await card("Uno").count(), 0);
+  assert.deepEqual(await titles(sub), []);
+  assert.deepEqual((await titles(parent)).sort(), ["Dos", "Tres", "Uno"]);
+  assert.deepEqual(problems, []);
+  await page.context().close();
+});

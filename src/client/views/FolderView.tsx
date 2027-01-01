@@ -12,6 +12,7 @@ import { Menu } from "../components/Menu";
 import { ConfirmModal, PromptModal } from "../components/Modal";
 import { useToast } from "../components/Toasts";
 import { useCoverPicker } from "../components/useCoverPicker";
+import { useDropIntoFolder } from "../components/useDropIntoFolder";
 import { useSortable } from "../components/useSortable";
 import { placeOf, useWorkspace } from "../components/Workspace";
 import { trashWords, undoAction } from "../papelera";
@@ -104,6 +105,41 @@ export function FolderView({ id }: { id: string }) {
     [subfolders, id, load, toast],
   );
   const folderSortable = useSortable((subfolders ?? []).map((f) => f.id), sort === "manual", reorderFolders);
+
+  // What «Deshacer» refreshes: the folder on screen then, if the person went on to another one.
+  const latest = useRef({ refresh });
+  useEffect(() => {
+    latest.current = { refresh };
+  }, [refresh]);
+  const moveInto = useCallback(
+    async (docId: string, folderId: string) => {
+      const doc = docs?.find((d) => d.id === docId);
+      if (!docs || !doc) return;
+      const order = docs.map((d) => d.id);
+      setDocs(docs.filter((d) => d.id !== docId));
+      try {
+        const moved = await api<DocumentDTO>(`/api/documents/${docId}`, { method: "PATCH", json: { folderId } });
+        toast.info(`“${doc.title}” se movió a “${moved.folderName}”`, {
+          label: "Deshacer",
+          run: async () => {
+            try {
+              await api(`/api/documents/${docId}`, { method: "PATCH", json: { folderId: id } });
+              // Back in its place, not at the end.
+              if (sort === "manual") await api(`/api/folders/${id}/documents/reorder`, { method: "POST", json: { ids: order } });
+            } catch (e) {
+              toast.error(`No se pudo deshacer: ${errorMessage(e)}`);
+            }
+            latest.current.refresh();
+          },
+        });
+      } catch (e) {
+        toast.error(`No se pudo mover “${doc.title}”: ${errorMessage(e)}`);
+      }
+      latest.current.refresh();
+    },
+    [docs, id, sort, toast],
+  );
+  const into = useDropIntoFolder(moveInto, sortable.reset);
   const parentHref = folder?.parentId ? `/carpeta/${folder.parentId}` : "/";
 
   const upload = async (files: FileList | null) => {
@@ -146,7 +182,7 @@ export function FolderView({ id }: { id: string }) {
         {(folder?.path ?? [{ id, name: folder?.name ?? "…" }]).map((p, i, all) => (
           <span key={p.id} className="crumbs__step">
             <span aria-hidden="true">/</span>
-            {i < all.length - 1 ? <Link href={`/carpeta/${p.id}`}>{p.name}</Link> : <span aria-current="page">{p.name}</span>}
+            {i < all.length - 1 ? <Link href={`/carpeta/${p.id}`} {...into.target(p.id)}>{p.name}</Link> : <span aria-current="page">{p.name}</span>}
           </span>
         ))}
       </nav>
@@ -208,7 +244,7 @@ export function FolderView({ id }: { id: string }) {
                 <FolderCard
                   key={f.id}
                   folder={f}
-                  dragProps={folderSortable.itemProps(f.id)}
+                  dragProps={into.target(f.id, folderSortable.itemProps(f.id))}
                   onChanged={refresh}
                   onPickCover={cover.pick}
                   onMove={sort === "manual" ? (delta) => folderSortable.move(f.id, delta) : undefined}
@@ -224,7 +260,7 @@ export function FolderView({ id }: { id: string }) {
               <DocCard
                 key={d.id}
                 doc={d}
-                dragProps={sortable.itemProps(d.id)}
+                dragProps={into.source(d.id, sortable.itemProps(d.id))}
                 onChanged={refresh}
                 onPickCover={cover.pick}
                 onMove={sort === "manual" ? (delta) => sortable.move(d.id, delta) : undefined}

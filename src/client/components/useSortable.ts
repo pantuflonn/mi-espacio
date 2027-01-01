@@ -50,6 +50,12 @@ export function useSortable(ids: string[], enabled: boolean, onReorder: (ids: st
     [dragging, drop, enabled, ids, onReorder],
   );
 
+  /** Forgets the drag in course (the card was dropped somewhere that isn't this grid). */
+  const reset = useCallback(() => {
+    setDragging(null);
+    setDrop(null);
+  }, []);
+
   /** Keyboard/menu alternative to dragging: move one place left or right. */
   const move = useCallback(
     (id: string, delta: -1 | 1) => {
@@ -63,5 +69,5 @@ export function useSortable(ids: string[], enabled: boolean, onReorder: (ids: st
     [ids, onReorder],
   );
 
-  return { itemProps, move };
+  return { itemProps, move, reset };
 }
